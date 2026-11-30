@@ -34,6 +34,12 @@ struct MarkdownEditor: NSViewRepresentable {
     /// Counted up when the line being written should be marked with its
     /// time though Return was never pressed on it: the meeting stopped.
     var finishLine = 0
+    /// Set in Timeless Text, a serif, and not San Francisco: a summary,
+    /// where Settings ▸ Meetings says so.
+    var serif = false
+    /// The text a shade greyer than its headings, which are all black: a
+    /// summary, which is read and not written.
+    var softBody = false
 
     func makeCoordinator() -> Coordinator {
         Coordinator(text: $text, startsWithHeading: startsWithHeading)
@@ -60,8 +66,10 @@ struct MarkdownEditor: NSViewRepresentable {
         textView.isAutomaticDashSubstitutionEnabled = false
         textView.isAutomaticTextReplacementEnabled = false
         textView.textContainerInset = NSSize(width: 20, height: 6)
-        textView.font = MarkdownStyle.body
-        textView.typingAttributes = MarkdownStyle.base
+        textView.serif = serif
+        textView.softBody = softBody
+        textView.font = MarkdownStyle.body(serif: serif)
+        textView.typingAttributes = MarkdownStyle.base(serif: serif)
         textView.placeholder = placeholder
         textView.placeholderHeading = placeholderHeading
         textView.meetingTime = meetingTime
@@ -98,6 +106,14 @@ struct MarkdownEditor: NSViewRepresentable {
             textView.window?.invalidateCursorRects(for: textView)
         }
         textView.onTime = onTime
+        if textView.serif != serif || textView.softBody != softBody {
+            // The setting changed with the page open: other letters, and
+            // another height for SwiftUI to ask about.
+            textView.serif = serif
+            textView.softBody = softBody
+            textView.restyle()
+            textView.invalidateIntrinsicContentSize()
+        }
         guard textView.string != text else { return }
         // Nothing saved, and the editor showing the empty heading it starts
         // with: the same note.
@@ -151,6 +167,9 @@ final class MarkdownTextView: NSTextView, @preconcurrency NSLayoutManagerDelegat
     /// See `MarkdownEditor.meetingTime` and `onTime`.
     var meetingTime: (() -> TimeInterval?)?
     var onTime: ((TimeInterval) -> Void)?
+    /// See `MarkdownEditor.serif` and `softBody`.
+    var serif = false
+    var softBody = false
     /// When the line being written was begun: what it is marked with, so a
     /// long line is found at its start and not where Return was pressed.
     private var lineBegan: TimeInterval?
@@ -176,8 +195,9 @@ final class MarkdownTextView: NSTextView, @preconcurrency NSLayoutManagerDelegat
     func restyle() {
         guard let textStorage else { return }
         revealedLine = currentRevealedLine
-        decorations = MarkdownStyle.apply(to: textStorage, revealing: revealedLine)
-        typingAttributes = MarkdownStyle.base
+        decorations = MarkdownStyle.apply(to: textStorage, revealing: revealedLine, serif: serif,
+                                          softBody: softBody)
+        typingAttributes = MarkdownStyle.base(serif: serif)
         needsDisplay = true
         window?.invalidateCursorRects(for: self)
     }
@@ -261,7 +281,7 @@ final class MarkdownTextView: NSTextView, @preconcurrency NSLayoutManagerDelegat
                 // text's baseline, so it sits on the middle of the letters;
                 // a character centred in the line's box sat low.
                 guard let rect = rect(for: range), let baseline = baseline(for: range) else { continue }
-                let font = MarkdownStyle.body
+                let font = MarkdownStyle.body(serif: serif)
                 let width = (font.pointSize * 0.5).rounded()
                 let thickness: CGFloat = 1.5
                 NSColor.secondaryLabelColor.setFill()
@@ -360,14 +380,14 @@ final class MarkdownTextView: NSTextView, @preconcurrency NSLayoutManagerDelegat
         guard ns.length > 0 else {
             guard !placeholder.isEmpty else { return }
             (placeholder as NSString).draw(at: NSPoint(x: x, y: textContainerOrigin.y),
-                                           withAttributes: attributes(MarkdownStyle.body))
+                                           withAttributes: attributes(MarkdownStyle.body(serif: serif)))
             return
         }
         guard !placeholderHeading.isEmpty, let layoutManager else { return }
         let first = ns.lineRange(for: NSRange(location: 0, length: 0))
         let heading = ns.substring(with: first).trimmingCharacters(in: .whitespacesAndNewlines)
         guard heading.allSatisfy({ $0 == "#" }), heading.hasPrefix("#") else { return }
-        let headingFont = MarkdownStyle.headingFont(heading.count)
+        let headingFont = MarkdownStyle.headingFont(heading.count, serif: serif)
         if let baseline = baseline(for: NSRange(location: 0, length: 1)) {
             (placeholderHeading as NSString).draw(
                 at: NSPoint(x: x, y: baseline - headingFont.ascender),
@@ -378,7 +398,7 @@ final class MarkdownTextView: NSTextView, @preconcurrency NSLayoutManagerDelegat
         let rest = ns.substring(from: NSMaxRange(first))
         guard !placeholder.isEmpty, ns.substring(with: first).hasSuffix("\n"),
               rest.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
-        let body = MarkdownStyle.body
+        let body = MarkdownStyle.body(serif: serif)
         let y: CGFloat
         if rest.isEmpty {
             y = layoutManager.extraLineFragmentRect.minY + textContainerOrigin.y
@@ -616,7 +636,68 @@ final class MarkdownTextView: NSTextView, @preconcurrency NSLayoutManagerDelegat
 
 enum MarkdownStyle {
     static let size: CGFloat = 14
-    static var body: NSFont { .systemFont(ofSize: size) }
+    static var body: NSFont { body(serif: false) }
+
+    /// The text's font: San Francisco, or with `serif` Timeless Text —
+    /// Light for the text, Medium for headings and bold, the two weights
+    /// of it that are bundled. It has no italic; `apply` slants it.
+    static func body(serif: Bool) -> NSFont {
+        font(size: size, weight: .regular, serif: serif)
+    }
+
+    /// Whether Timeless Text is there to be used: registered for this
+    /// process, once, from the bundle's Resources/Fonts — or, in a debug
+    /// build with no bundle, from the checkout's. The files are not in the
+    /// repository (the licence allows embedding in an app and forbids a
+    /// public repository), so a build made without them has none, and a
+    /// serif is New York then.
+    static let hasTimeless: Bool = {
+        var folders = [Bundle.main.resourceURL?.appendingPathComponent("Fonts")]
+        #if DEBUG
+        folders.append(URL(fileURLWithPath: #filePath)
+            .deletingLastPathComponent()   // UI
+            .deletingLastPathComponent()   // ClioUI
+            .deletingLastPathComponent()   // Sources
+            .deletingLastPathComponent()   // repo root
+            .appendingPathComponent("Resources/Fonts"))
+        #endif
+        for folder in folders.compactMap({ $0 }) {
+            let files = ((try? FileManager.default.contentsOfDirectory(
+                at: folder, includingPropertiesForKeys: nil)) ?? [])
+                .filter { $0.pathExtension == "ttf" }
+            guard !files.isEmpty else { continue }
+            CTFontManagerRegisterFontURLs(files as CFArray, .process, true, nil)
+            break
+        }
+        return NSFont(name: timelessLight, size: 14) != nil
+            && NSFont(name: timelessMedium, size: 14) != nil
+    }()
+
+    private static let timelessLight = "TimelessText-Light"
+    private static let timelessMedium = "TimelessText-Medium"
+
+    private static func font(size: CGFloat, weight: NSFont.Weight, serif: Bool) -> NSFont {
+        if serif, hasTimeless,
+           let font = NSFont(name: weight == .regular ? timelessLight : timelessMedium, size: size) {
+            return font
+        }
+        let system = NSFont.systemFont(ofSize: size, weight: weight)
+        guard serif, let descriptor = system.fontDescriptor.withDesign(.serif),
+              let font = NSFont(descriptor: descriptor, size: size) else { return system }
+        // New York draws itself sturdier the smaller it is set — its
+        // optical size follows the point size — and at 14 points Regular,
+        // which is the lightest it has, read as Medium. The text is given
+        // the drawing meant for 28 points: finer strokes, the same weight.
+        // Bold and italic made from it keep the axis (tried).
+        guard weight == .regular, size < textOpticalSize else { return font }
+        let finer = font.fontDescriptor.addingAttributes(
+            [.variation: [opticalSizeAxis: textOpticalSize]])
+        return NSFont(descriptor: finer, size: size) ?? font
+    }
+
+    /// 'opsz', as a variation axis is named.
+    private static let opticalSizeAxis = 0x6F70_737A
+    private static let textOpticalSize: CGFloat = 28
 
     /// Characters with this are given no glyph: Markdown syntax, still in
     /// the text — so the file, Copy and undo all see Markdown — but not on
@@ -647,13 +728,25 @@ enum MarkdownStyle {
             : NSColor(srgbRed: 0x24 / 255, green: 0x24 / 255, blue: 0x24 / 255, alpha: 1)
     }
 
-    static var base: [NSAttributedString.Key: Any] {
-        [.font: body, .foregroundColor: ink, .paragraphStyle: paragraph]
+    /// A summary's text: a grey a step off the ink, #4A4A4A, so its
+    /// headings — black, all of them — stand over it. In the dark, the
+    /// label colour at four fifths.
+    static let softInk = NSColor(name: nil) { appearance in
+        appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+            ? NSColor.labelColor.withAlphaComponent(0.8)
+            : NSColor(srgbRed: 0x4A / 255, green: 0x4A / 255, blue: 0x4A / 255, alpha: 1)
     }
 
-    static func headingFont(_ level: Int) -> NSFont {
+    static var base: [NSAttributedString.Key: Any] { base(serif: false) }
+
+    static func base(serif: Bool, softBody: Bool = false) -> [NSAttributedString.Key: Any] {
+        [.font: body(serif: serif), .foregroundColor: softBody ? softInk : ink,
+         .paragraphStyle: paragraph]
+    }
+
+    static func headingFont(_ level: Int, serif: Bool = false) -> NSFont {
         let sizes: [CGFloat] = [24, 20, 17, 15, 14, 14]
-        return .systemFont(ofSize: sizes[min(max(level, 1), 6) - 1], weight: .semibold)
+        return font(size: sizes[min(max(level, 1), 6) - 1], weight: .semibold, serif: serif)
     }
 
     /// Restyles all of it, and says what to draw. Syntax is hidden except on
@@ -662,11 +755,13 @@ enum MarkdownStyle {
     /// simpler than working out what an edit could reach, and fast enough
     /// for every keystroke.
     @discardableResult
-    static func apply(to storage: NSTextStorage, revealing: NSRange? = nil) -> [Decoration] {
+    static func apply(to storage: NSTextStorage, revealing: NSRange? = nil,
+                      serif: Bool = false, softBody: Bool = false) -> [Decoration] {
         let all = NSRange(location: 0, length: storage.length)
+        let body = body(serif: serif)
         storage.beginEditing()
         defer { storage.endEditing() }
-        storage.setAttributes(base, range: all)
+        storage.setAttributes(base(serif: serif, softBody: softBody), range: all)
         let string = storage.string as NSString
         var decorations: [Decoration] = []
 
@@ -681,6 +776,22 @@ enum MarkdownStyle {
         func hide(_ range: NSRange) {
             guard range.length > 0 else { return }
             storage.addAttribute(hidden, value: true, range: range)
+        }
+        // Timeless Text is two weights and no italic, and the font manager
+        // finds neither a bold nor an italic of it: bold is its Medium at
+        // whatever size is there, italic the same letters slanted.
+        let timeless = serif && hasTimeless
+        func embolden(_ range: NSRange) {
+            guard timeless else { return storage.applyFontTraits(.boldFontMask, range: range) }
+            storage.enumerateAttribute(.font, in: range) { value, run, _ in
+                let size = (value as? NSFont)?.pointSize ?? Self.size
+                storage.addAttribute(.font, value: font(size: size, weight: .semibold, serif: true),
+                                     range: run)
+            }
+        }
+        func slant(_ range: NSRange) {
+            guard timeless else { return storage.applyFontTraits(.italicFontMask, range: range) }
+            storage.addAttribute(.obliqueness, value: 0.16, range: range)
         }
         func dim(_ range: NSRange) {
             storage.addAttribute(.foregroundColor, value: NSColor.tertiaryLabelColor, range: range)
@@ -698,15 +809,16 @@ enum MarkdownStyle {
             let shown = revealed(span.range)
             switch span.kind {
             case .heading(let level):
-                storage.addAttribute(.font, value: headingFont(level), range: span.range)
-                // The page's name, and only it, in the label colour.
-                if level == 1 {
+                storage.addAttribute(.font, value: headingFont(level, serif: serif), range: span.range)
+                // The page's name, and only it, in the label colour — and
+                // every heading of a summary, whose text is greyer.
+                if level == 1 || softBody {
                     storage.addAttribute(.foregroundColor, value: NSColor.labelColor, range: span.range)
                 }
             case .bold:
-                storage.applyFontTraits(.boldFontMask, range: span.range)
+                embolden(span.range)
             case .italic:
-                storage.applyFontTraits(.italicFontMask, range: span.range)
+                slant(span.range)
             case .code:
                 storage.addAttributes([
                     .font: NSFont.monospacedSystemFont(ofSize: size - 1, weight: .regular),
@@ -722,7 +834,7 @@ enum MarkdownStyle {
                 shown ? dim(span.range) : hide(span.range)
             case .quote:
                 storage.addAttribute(.foregroundColor, value: NSColor.secondaryLabelColor, range: span.range)
-                storage.applyFontTraits(.italicFontMask, range: span.range)
+                slant(span.range)
             case .marker:
                 // A heading with nothing typed on it yet keeps its "# "
                 // hidden on the caret's line too: the placeholder stands

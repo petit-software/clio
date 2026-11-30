@@ -89,6 +89,9 @@ public struct Settings: Codable, Equatable, Sendable {
     /// The same for the chat about a meeting: empty means Clio's own
     /// (`MeetingChat.instructions`). Who is asking is said after it either way.
     public var chatPrompt: String = ""
+    /// What a summary is set in on its page: the system's font, as the
+    /// notes are, or Timeless Text.
+    public var summaryFont: SummaryFont = .system
     /// Whether a meeting's audio is kept beside its notes once it is over,
     /// and for how long. Off: it is deleted the moment the meeting ends.
     public var meetingAudio: MeetingAudioRetention = .off
@@ -207,6 +210,7 @@ public struct Settings: Codable, Equatable, Sendable {
         meetingSummaries = read(.meetingSummaries, defaults.meetingSummaries)
         summaryPrompt = read(.summaryPrompt, defaults.summaryPrompt)
         chatPrompt = read(.chatPrompt, defaults.chatPrompt)
+        summaryFont = read(.summaryFont, defaults.summaryFont)
         rememberVoices = read(.rememberVoices, defaults.rememberVoices)
         meetingAudio = read(.meetingAudio, defaults.meetingAudio)
         mcpServer = read(.mcpServer, defaults.mcpServer)
@@ -235,6 +239,22 @@ public struct WordReplacement: Codable, Equatable, Sendable, Identifiable {
         self.id = id
         self.find = find
         self.replace = replace
+    }
+}
+
+/// The font a summary is shown in.
+public enum SummaryFont: String, Codable, Sendable, CaseIterable {
+    /// San Francisco, as everything else in the window.
+    case system
+    /// Timeless Text, a serif that ships in the app — New York, the
+    /// system's, in a build made without it.
+    case timeless
+
+    public var label: String {
+        switch self {
+        case .system: return "San Francisco"
+        case .timeless: return "Timeless Text"
+        }
     }
 }
 

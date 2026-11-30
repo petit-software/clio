@@ -1196,6 +1196,11 @@ private struct MeetingsTab: View {
                     caption: "The transcript, your notes and who was invited are given to the "
                         + "model after this. Used for the next summary, and by Summarize Again.",
                     tool: "1")
+                Picker("Font", selection: Binding(
+                    get: { settings.summaryFont },
+                    set: { coordinator.settingsStore.settings.summaryFont = $0 })) {
+                    ForEach(SummaryFont.allCases, id: \.self) { Text($0.label).tag($0) }
+                }
             } header: {
                 Text("Summaries")
             }

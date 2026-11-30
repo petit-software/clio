@@ -34,6 +34,16 @@ scripts/make-iconset.sh "$APP/Contents/Resources"
 # bundle icon, so they need a plain PNG they can load — the .icns is for
 # Finder. See AppIcon.swift.
 cp Resources/Icon/default.png "$APP/Contents/Resources/IntroIcon.png"
+# Timeless Text, which a summary can be set in. Not in the repository — its
+# licence allows embedding and forbids a public repo — so it is bundled only
+# where someone has put it in Resources/Fonts; without it the app falls back
+# to New York. See MarkdownStyle.
+if ls Resources/Fonts/*.ttf >/dev/null 2>&1; then
+	mkdir -p "$APP/Contents/Resources/Fonts"
+	cp Resources/Fonts/*.ttf "$APP/Contents/Resources/Fonts/"
+else
+	echo "warning: no Resources/Fonts/*.ttf — summaries' Timeless Text will be New York" >&2
+fi
 
 # Stamped before signing, since editing Info.plist afterwards would invalidate
 # the signature. Dev builds stay at whatever the tracked plist says; release.sh

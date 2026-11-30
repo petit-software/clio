@@ -131,6 +131,11 @@ targets:
           mkdir -p "$RESOURCES"
           "$SRCROOT/scripts/make-iconset.sh" "$RESOURCES"
           cp "$SRCROOT/Resources/Icon/default.png" "$RESOURCES/IntroIcon.png"
+          # Timeless Text, where it has been put — see build-app.sh.
+          if ls "$SRCROOT"/Resources/Fonts/*.ttf >/dev/null 2>&1; then
+            mkdir -p "$RESOURCES/Fonts"
+            cp "$SRCROOT"/Resources/Fonts/*.ttf "$RESOURCES/Fonts/"
+          fi
         inputFiles:
           - $(SRCROOT)/Resources/Icon/default.png
           - $(SRCROOT)/scripts/make-iconset.sh

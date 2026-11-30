@@ -1327,6 +1327,8 @@ struct MeetingDocumentView: View {
                             .padding(.bottom, 12)
                     }
                     MarkdownEditor(text: .constant(record.titledSummary ?? ""), isEditable: false,
+                                   serif: coordinator.settingsStore.settings.summaryFont == .timeless,
+                                   softBody: true,
                                    minHeight: 0)
                         .padding(.horizontal, 8)
                 case .transcript:

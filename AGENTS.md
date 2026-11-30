@@ -350,6 +350,17 @@ wrote "release notes to be written by Tom" — Tom was invited and never
 named. `MeetingSummarizer.attribution` follows the list and says it is for
 spelling names only; `SummaryModelIntegration` fails if Tom comes back.
 
+**The summary's serif is not in the repository.** Settings ▸ Meetings ▸
+Summaries ▸ Font offers Timeless Text (timeless.co): its licence allows
+embedding in an app and forbids a public repository, which this one is. The
+two weights used — Light for the text, Medium for headings and bold — sit in
+`Resources/Fonts/`, ignored by git, and `build-app.sh` bundles them when
+they are there and warns when they are not; `MarkdownStyle.hasTimeless`
+registers them for the process, and without them the option is New York. A
+release made from a fresh clone ships without the font unless the files are
+put back first. It has no italic: `MarkdownStyle.apply` slants it, and
+makes bold from Medium itself — the font manager finds neither.
+
 **A `DisclosureGroup` in a grouped Settings form shows nothing.** It drew
 its label, left room under it, and never its content. The summary's
 instructions are plain rows of the section with an Edit… button.

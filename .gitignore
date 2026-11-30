@@ -5,3 +5,7 @@ Clio.app/
 .DS_Store
 dist/
 .ultra/
+# Timeless Text, the summary's serif. Free to embed in an app, and its
+# licence forbids putting it in a public repository: copied here by hand
+# from timeless.co, bundled by build-app.sh when present.
+Resources/Fonts/

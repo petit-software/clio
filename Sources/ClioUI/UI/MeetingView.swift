@@ -226,7 +226,10 @@ struct MeetingView: View {
     private var summaryPane: some View {
         Group {
             if let summary = meeting.record.titledSummary {
-                MarkdownEditor(text: .constant(summary), isEditable: false, minHeight: 0)
+                MarkdownEditor(text: .constant(summary), isEditable: false,
+                               serif: coordinator.settingsStore.settings.summaryFont == .timeless,
+                               softBody: true,
+                               minHeight: 0)
                     .padding(.horizontal, -20)
             } else {
                 HStack(spacing: 8) {
