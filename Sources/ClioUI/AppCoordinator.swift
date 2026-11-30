@@ -74,6 +74,19 @@ public final class AppCoordinator {
     /// Why the last summary asked for was not written. Nil once one is.
     public internal(set) var summaryProblem: String?
     var summaryTasks: [URL: Task<Void, Never>] = [:]
+    /// What has been asked about each meeting, and answered, since launch:
+    /// `AppCoordinator+Chat`. By the meeting's start, which a rename leaves
+    /// alone; in memory only.
+    public internal(set) var chats: [Date: MeetingChatState] = [:]
+    var chatTasks: [Date: Task<Void, Never>] = [:]
+    /// The meeting whose page has the chat button in the toolbar now, so
+    /// the toast can stand clear of it.
+    public var chatOfferedFor: URL?
+    /// Whether the chat is open as a sidebar beside the page showing: the
+    /// library window is then no narrower than the three columns need.
+    public var chatDocked = false
+    /// How wide the library window's sidebar is now; nothing when hidden.
+    public var librarySidebarWidth: CGFloat = 0
     /// The downloaded summary models that have been used, by weights file,
     /// so a run of summaries loads the weights once — see
     /// `LocalSummaryModel.idleTime`.

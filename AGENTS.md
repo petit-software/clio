@@ -43,6 +43,7 @@ One meeting, end to end.
 | 6¾ | each voice's print is compared with those of earlier meetings: one they are sure of is named from them alone, the rest go to the model as evidence; then the prints are kept, under the names they ended with | `ClioCore/VoiceMemory` (`VoiceprintMatcher`), `ClioUI/AppCoordinator+Voices` |
 | 6⅞ | where Settings ▸ Meetings keeps audio: both sides encoded to AAC beside the notes (`Name.me.m4a`, `Name.others.m4a`), on the meeting's clock, renamed and trashed with the Markdown; played from the meeting's page | `ClioCore/MeetingAudio`, `ClioUI/UI/MeetingPlayer` |
 | 7 | stop: drain, then a summary — by Apple's on-device model (macOS 26), or by a downloaded GGUF run by llama.cpp, whichever Settings ▸ Model names; any saved meeting can be summarized again from its ⋯ menu | `MeetingSession.stop`, `ClioCore/MeetingSummarizer`, `LocalSummaryModel`, `ClioUI/AppCoordinator+Summaries` |
+| 7½ | a saved meeting with a transcript has a bubble beside search: a chat about it, answered by the summary model from the transcript, notes and summary; a rounded panel down the page's right, closed by its ✕, the bubble or Esc; kept until quit, never written to the file | `ClioCore/MeetingChat`, `ClioUI/AppCoordinator+Chat`, `ClioUI/UI/MeetingChatPanel` |
 | 8 | the call app lets go of the mic for 30 s → a card says the call seems to have ended and counts fifteen seconds down; Keep Recording, or the meeting stops itself | `CallWatch`, `AppCoordinator.offerToKeepRecording` |
 | 9 | the folder is the library: every file read back, watched, searchable, edited in place | `ClioCore/MeetingLibrary`, `ClioUI/UI/LibraryView` |
 | 9½ | a recording made elsewhere, dropped on the window or chosen from File ▸ Import Recording… (the menu bar Clio has while its window is open; the status menu only shows one running, and stops it), is put through a session of its own — the file as the call's side, a clock that runs as fast as it is read — and comes out a meeting like any other | `ClioCore/MeetingImport`, `ClioUI/AppCoordinator+Import` |
@@ -75,7 +76,7 @@ document. Clio has a Dock icon only while it is open.
 ## Three targets, and why
 
 - **`ClioCore`** — no SwiftUI. Everything with real logic, so it is testable
-  without standing up an app. All 299 tests live here.
+  without standing up an app. All 304 tests live here.
 - **`ClioUI`** — every view, plus `AppCoordinator`. A **library**, not part of
   the executable, because Xcode renders `#Preview` dependably in a library and
   flakily in an executable. That is the only reason it exists.
@@ -85,7 +86,7 @@ document. Clio has a Dock icon only while it is open.
 
 ```sh
 swift build
-swift test                                  # 299 tests, 38 suites, no network (one of them over HTTP, on the loopback address)
+swift test                                  # 304 tests, 39 suites, no network (one of them over HTTP, on the loopback address)
 ./scripts/build-app.sh                      # Clio.app, Developer ID signed
 ./scripts/release.sh                        # notarized, stapled DMG in dist/
 ./scripts/generate-appcast.sh               # signs it, writes dist/appcast.xml
@@ -128,7 +129,7 @@ CLIO_PREVIEW=countdown swift run Clio                     # one of Settings ▸ 
 CLIO_MENU_SHOW=1 swift run Clio                           # the app, with its menu bar menu open; no intro, so Clio stays inactive as it is for a user
 CLIO_SETTINGS_TAB=meetings CLIO_SETTINGS_SHOW=1 swift run Clio   # Settings on a given tab
 CLIO_SETTINGS_HEIGHT=1000 CLIO_MEMORY_GB=8 CLIO_SETTINGS_TAB=model CLIO_SETTINGS_SHOW=1 swift run Clio   # …tall enough to show the whole tab (nothing there can scroll it), as an 8 GB Mac would list the models
-CLIO_SETTINGS_PROMPT=1 CLIO_SETTINGS_HEIGHT=760 CLIO_SETTINGS_TAB=meetings CLIO_SETTINGS_SHOW=1 swift run Clio   # …with the summary's instructions open
+CLIO_SETTINGS_PROMPT=1 CLIO_SETTINGS_HEIGHT=760 CLIO_SETTINGS_TAB=meetings CLIO_SETTINGS_SHOW=1 swift run Clio   # …with the summary's instructions open (=chat: the chat's)
 CLIO_MEETING_SHOW=recording swift run Clio                # the meeting window, simulated: recording, silent, refused, finishing, finished
 CLIO_MEETING_PANE=transcript CLIO_MEETING_SHOW=recording swift run Clio   # …on a given pane
 CLIO_OFFER_SHOW=1 swift run Clio                          # the "Take notes for …?" card
@@ -144,6 +145,7 @@ CLIO_OVERLAY_LIGHT=1 …                                    # any tool above, fo
 CLIO_LIBRARY_SHOW=1 swift run Clio                        # the library window on sample meetings in a temp folder; =live adds a recording, =dictation picks one, =event the call to come, =empty nothing
 CLIO_PALETTE_SHOW=pricing CLIO_LIBRARY_SHOW=1 swift run Clio   # the search palette open, with that typed (=1 for empty)
 CLIO_TOAST_SHOW=undo CLIO_LIBRARY_SHOW=1 swift run Clio    # the window's toast, kept up a minute: =undo the one with Undo, =click presses that Undo and exits 0 if it was heard, anything else "Summary copied"
+CLIO_CHAT_SHOW=sample CLIO_LIBRARY_SHOW=1 swift run Clio   # the chat about a meeting, open as its sidebar: =sample a made-up exchange, =long one long enough to scroll, =1 empty, anything else asked of the model Settings names and the answer printed; with CLIO_LIBRARY_WIDTH=800 the window widens itself for the sidebar
 CLIO_ASSIGN_SHOW=1 CLIO_LIBRARY_SHOW=1 swift run Clio      # the ⋯'s Add to Calendar Event…: the palette on the day's events; =lunch gives the notes to the event with that in its name and prints the file's event lines
 CLIO_SIDEBAR_HIDE=1 CLIO_LIBRARY_SHOW=empty swift run Clio  # …with the sidebar hidden: the empty page has Take Notes then
 CLIO_LIBRARY_HEIGHT=460 CLIO_LIBRARY_SHOW=1 swift run Clio   # …in a short window, so the sidebar scrolls under its foot
@@ -400,7 +402,7 @@ notes yet — has its name breaking at 320 points, the date under it, how
 long and who on the line after, and two buttons padded like the sidebar's:
 Write Notes, which makes the event a note with nothing recorded
 (`MeetingRecord.notes(for:)`), and Take Notes, grey beside the sidebar's
-ink one and ink itself when the sidebar is hidden. A note with no
+lime one and lime itself, with a black label, when the sidebar is hidden. A note with no
 transcript has Record in the middle of its bar: the recording is started
 into those notes (`MeetingSession.adopt`), one file, not a second meeting. The button was drawn by hand as an overlay for one
 commit; laid out past the title bar's safe area it sat wrong and looked it.
@@ -499,13 +501,76 @@ Notes' lime with the check black, and they change back the same way a
 moment later (`CopyButton`, `CLIO_COPY_SHOW` to see it held) — the eye is
 already on it.
 
+**A chat is one prompt per question.** The summary models answer a
+prompt and remember nothing, so `MeetingChat` sends the meeting again
+with every question — details, notes, summary, transcript, the turns
+before, the question last. A transcript that does not fit beside the rest
+(Apple's model, or a long call) is read a piece at a time first, each
+piece asked only what it has for the question ("NONE" when nothing), and
+the answer written from that: a question about an hour on Apple's model
+is a dozen requests. The answer arrives whole; nothing streams. The chat
+is kept by the meeting's start (`AppCoordinator.chats`), so a rename
+keeps it, and it is gone at quit. The bubble is in search's toolbar item
+(`SearchToolbarItem(chat:)`), and the toast moves left of it
+(`chatOfferedFor`).
+
+**The chat docks, and the window makes the room.** Docked, the chat is a
+column of the document itself (`MeetingDocumentView.document`, 320 points):
+a panel with rounded corners (18, and 14 on the two beside the window's
+own), in the window's colour a shade off and with no shadow — the text's
+colour is darker than the window in the dark, and a shadow is cut off by
+the window's edge — 8 points in from the window's top, right and
+bottom, up beside the toolbar's row — whose chat and search buttons are
+then not toolbar items but the page's own, laid over its top trailing
+corner (the toolbar's trailing edge is over the chat), the toast standing
+clear of both. The page is held to 400 beside it — its foot's controls ran into one
+another narrower. A smallest size said in SwiftUI (`LibraryRoot`, wider
+while `chatDocked` — by the sidebar as wide as it is, not at its
+narrowest: a window dragged narrower does not narrow the sidebar, and
+the columns went off both edges again) stops a drag but does not move a window already
+narrower: the three columns were laid out centred and ran off both edges.
+`LibraryWindowController.makeRoom` widens the window, to the right and then
+to the left, by the sidebar's measured width (`librarySidebarWidth`) — its
+place in the window is wrong while the columns overflow, and widening by
+that stopped 95 points short. The window goes back when the chat closes,
+only if nobody moved or sized it since. The toolbar's title is no
+longer `fixedSize`: `CappedWidth` gives it what it asks for up to the room
+the page says there is (`titleWidth`) — it ran on over the chat — and the
+date ends in an ellipsis past that. A floating card, dragged about, was
+written with the panel and taken out again the same day: one place for it.
+
+**The chat is told who is asking, after its instructions.** The name the
+invitation marks as the user's (`isMe`), else the Mac account's
+(`NSFullUserName`), in a paragraph after the instructions
+(`MeetingChat.instructions(custom:user:)`) — after, so the user's own
+instructions (Settings ▸ Meetings ▸ Chat, `Settings.chatPrompt`, empty
+for Clio's) cannot leave it out. `PromptEditor` is the one editor for
+this and the summary's.
+
+**The chat's two rules are there only over something.** The line under
+its head shows while the conversation runs on above it, the one over the
+field while it runs on below (`MeetingChatPanel.edges`, from where the
+content is in the scroll view); neither on the empty panel. No hairline
+round the panel and no model's name in the head; its ✕ closes it, as the
+bubble does, and Esc.
+
 **A transcript's time has no underline.** Where audio was kept, a play
 button shows beside the time while the pointer is over it (`PlayableTime`),
 its room always there so the line does not shift.
 
 **One chevron.** `Chevron` is the grey mark on everything that
 opens or steps — the pane pull-down, the participants, the day arrows — at
-38% of the ink, as the pill's microphone chevron is. Draw no other.
+38% of the ink, as the pill's microphone chevron is. Draw no other. The
+day arrows alone change it (`DayArrowButtonStyle`): the ink itself under
+the pointer, and nine tenths the size while held down.
+
+**Every page has the window's colour behind it, said.** The split view's
+detail column has a background of its own, the window's in light and a
+lighter grey in the dark (37 against 30), and the fades at a page's top
+and foot — the window's colour — were dark bands on it: beside the docked
+chat, a band under the panel that read as its shadow. `LibraryView` gives
+the detail `windowBackgroundColor`. Found by sampling pixels of a capture;
+by eye it was a shadow.
 
 **A page's margins have one breakpoint.** Past 520 points of page,
 `PageMargins` adds three more of each: 12 → 48 under the toolbar, 28 → 112
@@ -935,6 +1000,11 @@ Verified by something repeatable:
   question answered, a page elsewhere refused, only `POST /mcp` heard
 - a question and its answer said without a pause, transcribed as one line,
   come out as a line each on the right voices (`aSharedLine`)
+- a chat about a meeting (`MeetingChatTests`, on a scripted model): one
+  request when the transcript fits, pieces then an answer when it does
+  not, the newest turns kept; and in the real window on the sample
+  meeting with Gemma 3 12B (`CLIO_CHAT_SHOW`): a question answered in
+  2 s, the summary reworded as a message
 - a meeting's vocabulary as Whisper's prompt does not empty the transcript
   (`SanitizerIntegration`)
 - segmenting, echo removal, the queue's order, calendar matching, call
@@ -1082,6 +1152,16 @@ Not verified, and worth knowing:
   are tested underneath. Nobody has picked Copy from a ⋯ or an address from the participants' menu, pressed Undo,
   watched five seconds run out, or pressed the foot's Copy and seen the
   check — nothing here can click them.
+- **the chat, by hand.** The panel has been looked at, the title cut short
+  beside it and the window widening itself from 800 points, and a question
+  asked through the tool; its ✕ and the window going back when the chat
+  closes have not been tried. Asked "What is my name?" through
+  the tool, Gemma 3 12B answered with the Mac account's; the chat's
+  instructions have been looked at open in Settings and not typed into; nobody has clicked the bubble, typed in the
+  field, pressed Stop, Clear or an answer's Copy, or asked a second
+  question that leans on the first. Apple's model has not been asked
+  anything, nor a transcript long enough to go piece by piece on a real
+  model.
 - **the UI has no tests.** `ClioUI` is a library the test target could import,
   but nothing does yet. Previews cover the states; no assertions do.
 

@@ -60,8 +60,7 @@ final class LibraryWindowController: NSObject, NSWindowDelegate {
         // The window's smallest size is the content's, said in SwiftUI: the
         // hosting view sets the window's from what the content needs, and
         // `minSize` set on the window read back as zero a moment later.
-        let host = NSHostingView(rootView: LibraryView(coordinator: coordinator)
-            .frame(minWidth: Self.smallest.width, minHeight: Self.smallest.height))
+        let host = NSHostingView(rootView: LibraryRoot(coordinator: coordinator))
         host.sceneBridgingOptions = [.toolbars, .title]
         window.contentView = host
         window.setFrameAutosaveName("ClioLibraryWindow")
@@ -88,6 +87,57 @@ final class LibraryWindowController: NSObject, NSWindowDelegate {
         Self.dropFocus()
     }
 
+    /// The window as it was before it was widened for the chat, and as it
+    /// was widened: undone only if nobody has moved or sized it since.
+    private static var widened: (from: NSRect, to: NSRect)?
+
+    private static var libraryWindow: NSWindow? {
+        NSApp.windows.first { $0.title == "Clio" && $0.toolbar != nil }
+    }
+
+    /// Widens the window until its content is `width` across — the chat
+    /// docking beside a page there was no room beside. A smallest size
+    /// said in SwiftUI stops a drag; it does not move a window that is
+    /// already narrower, and the columns ran off both its edges. To the
+    /// right while the screen has the room, then to the left.
+    static func makeRoom(forContent width: CGFloat) {
+        guard let window = libraryWindow, !window.styleMask.contains(.fullScreen) else { return }
+        let content = window.contentLayoutRect.width
+        guard width > content + 0.5 else { return }
+        var frame = window.frame
+        let screen = window.screen?.visibleFrame ?? frame
+        frame.size.width = min(frame.width + width - content, screen.width)
+        frame.origin.x = max(screen.minX, min(frame.minX, screen.maxX - frame.width))
+        // The first widening is what is undone, however many follow it.
+        widened = (from: widened?.from ?? window.frame, to: frame)
+        window.setFrame(frame, display: true, animate: true)
+    }
+
+    /// The chat is no longer beside the page: the window as it was, if it
+    /// is still where widening it left it.
+    static func giveRoomBack() {
+        defer { widened = nil }
+        guard let window = libraryWindow, let widened,
+              abs(window.frame.minX - widened.to.minX) < 1, abs(window.frame.minY - widened.to.minY) < 1,
+              abs(window.frame.width - widened.to.width) < 1,
+              abs(window.frame.height - widened.to.height) < 1 else { return }
+        // After SwiftUI has let the smallest size go.
+        DispatchQueue.main.async {
+            window.setFrame(widened.from, display: true, animate: true)
+        }
+    }
+
+    /// The smallest the window's content goes, and with the chat docked:
+    /// the sidebar as wide as it is now, a page its foot's controls fit
+    /// along, and the chat. As it is, not at its narrowest: a window made
+    /// narrower does not narrow the sidebar, it pushes the columns off
+    /// both edges. The sidebar is narrowed by its own divider.
+    fileprivate static func smallestSize(chatDocked: Bool, sidebar: CGFloat) -> NSSize {
+        NSSize(width: chatDocked ? max(smallest.width, MeetingDocumentView.dockedWidth(sidebar: sidebar))
+                                 : smallest.width,
+               height: smallest.height)
+    }
+
     /// Takes the keyboard's focus off whatever in the library window has
     /// it, now and once SwiftUI has finished laying the window out. Tab
     /// still starts from the first control.
@@ -112,6 +162,20 @@ final class LibraryWindowController: NSObject, NSWindowDelegate {
     }
 }
 
+/// The window's content at the smallest size the window may be — said in
+/// SwiftUI, where the hosting view reads it — which is wider while the
+/// chat is docked beside the page.
+struct LibraryRoot: View {
+    let coordinator: AppCoordinator
+
+    var body: some View {
+        let smallest = LibraryWindowController.smallestSize(
+            chatDocked: coordinator.chatDocked, sidebar: coordinator.librarySidebarWidth)
+        LibraryView(coordinator: coordinator)
+            .frame(minWidth: smallest.width, minHeight: smallest.height)
+    }
+}
+
 struct LibraryView: View {
     @Bindable var coordinator: AppCoordinator
     /// The search palette (`CommandPalette`), over the whole window.
@@ -126,9 +190,21 @@ struct LibraryView: View {
 
     private var library: MeetingLibrary? { coordinator.library }
 
+    /// Whether the page showing has the chat bubble beside search.
+    private var chatOffered: Bool {
+        guard case .meeting(let url) = coordinator.librarySelection else { return false }
+        return coordinator.chatOfferedFor == url
+    }
+
     var body: some View {
         NavigationSplitView(columnVisibility: $columns) {
             sidebar
+                // How wide it is, for the window to make room beside it:
+                // its place cannot say, while the columns overflow.
+                .onGeometryChange(for: CGFloat.self) { $0.size.width } action: {
+                    coordinator.librarySidebarWidth = $0
+                }
+                .onDisappear { coordinator.librarySidebarWidth = 0 }
                 .toolbar(removing: .sidebarToggle)
                 .toolbar {
                     // Over the sidebar, at its trailing edge, as the system's;
@@ -142,6 +218,15 @@ struct LibraryView: View {
                 .navigationSplitViewColumnWidth(min: 220, ideal: 270, max: 380)
         } detail: {
             detail
+                // The window's colour under every page, said: the column's
+                // own is a lighter grey in the dark (37 against 30), and
+                // the fades at a page's top and foot, which are the
+                // window's colour, were dark bands on it — beside the
+                // docked chat it read as a shadow under the panel. Behind the
+                // whole column: a page smaller than it — the empty one —
+                // had the colour as a box around its words.
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .background(Color(nsColor: .windowBackgroundColor).ignoresSafeArea())
         }
         // A recording dropped anywhere on the window becomes a meeting.
         .onDrop(of: [.fileURL], isTargeted: nil) { providers in
@@ -182,7 +267,11 @@ struct LibraryView: View {
                                  close: { coordinator.dismissToast() },
                                  undo: { coordinator.undoToast() })
                     .padding(.top, LibraryToastView.top)
-                    .padding(.trailing, LibraryToastView.trailing)
+                    // Clear of the chat bubble too, on a page that has it.
+                    // And of the chat itself, docked beside the page.
+                    .padding(.trailing, LibraryToastView.trailing + (chatOffered
+                        ? 35 + SearchToolbarItem.spacing : 0) + (coordinator.chatDocked
+                        ? MeetingChatPanel.dockedWidth + MeetingChatPanel.dockedInset : 0))
                     .id(toast.id)
                     .transition(.move(edge: .top).combined(with: .opacity))
                     .ignoresSafeArea(edges: .top)
@@ -415,28 +504,22 @@ struct LibraryView: View {
     /// height of the date's line, not just the few points of the glyph.
     private var dayArrows: some View {
         HStack(spacing: 0) {
-            Button { move(-1) } label: { dayArrow(.chevronBack) }
+            Button("Previous Day") { move(-1) }
+                .buttonStyle(DayArrowButtonStyle(icon: .chevronBack))
                 .accessibilityLabel("Previous Day")
                 .help("Previous day (⌘[)")
                 .keyboardShortcut("[", modifiers: .command)
-            Button { move(1) } label: { dayArrow(.chevronForward) }
+            Button("Next Day") { move(1) }
+                .buttonStyle(DayArrowButtonStyle(icon: .chevronForward))
                 .accessibilityLabel("Next Day")
                 .help("Next day (⌘])")
                 .keyboardShortcut("]", modifiers: .command)
         }
-        .buttonStyle(.borderless)
         // Click targets, not stops for the keyboard, as the date is: at
         // the head of the sidebar they were the first thing in it, and
         // took the focus — and its ring — when the window opened.
         .focusable(false)
         .fixedSize()
-    }
-
-    /// A day arrow in a box as tall as the date's line.
-    private func dayArrow(_ icon: LibraryIcon) -> some View {
-        Chevron(icon: icon)
-            .frame(width: 22, height: 24)
-            .contentShape(Rectangle())
     }
 
     private func move(_ days: Int) {
@@ -902,9 +985,9 @@ private struct EventView: View {
         Button {
             coordinator.writeNotes(for: event)
         } label: {
-            PageButtonLabel(title: "Write Notes", dot: false, ink: false)
+            PageButtonLabel(title: "Write Notes", dot: false, lime: false)
         }
-        .buttonStyle(PageButtonStyle(ink: false))
+        .buttonStyle(PageButtonStyle(lime: false))
         .fixedSize()
         .help("Write notes for this event without recording it")
     }
@@ -913,14 +996,15 @@ private struct EventView: View {
     /// just the notes when there is not (a meeting in a room). The
     /// sidebar's record dot, since it is the sidebar's button on a page.
     private var joinButton: some View {
-        let ink = !sidebarShown
+        // Lime with the sidebar hidden: its Take Notes went with it.
+        let lime = !sidebarShown
         return Button {
             coordinator.startMeeting(event: event, join: event.joinURL != nil)
         } label: {
             PageButtonLabel(title: event.joinURL != nil ? "Join & Take Notes" : "Take Notes",
-                            dot: true, ink: ink)
+                            dot: true, lime: lime)
         }
-        .buttonStyle(PageButtonStyle(ink: ink))
+        .buttonStyle(PageButtonStyle(lime: lime))
         .fixedSize()
         .help(event.joinURL != nil ? "Join the call and record notes for it" : "Record notes for this meeting")
     }
@@ -984,6 +1068,12 @@ struct MeetingDocumentView: View {
     @State private var isDirty = false
     /// The meeting's audio, where Settings had it kept.
     @State private var player = MeetingPlayer()
+    /// Whether the chat about this meeting is open, under the toolbar's
+    /// bubble.
+    @State private var chatShown = false
+    /// Where the page is in the window, left edge and right: what the
+    /// toolbar's title may be as wide as.
+    @State private var pageSpan: ClosedRange<CGFloat> = 0...10_000
     @Environment(\.pickEvent) private var pickEvent
 
     init(url: URL, library: MeetingLibrary, coordinator: AppCoordinator,
@@ -995,6 +1085,14 @@ struct MeetingDocumentView: View {
     }
 
     private var isSummarizing: Bool { coordinator.isSummarizing(url) }
+
+    /// A chat is about what was said: offered once there is a transcript,
+    /// and not while this meeting is still being recorded or finished.
+    private var canChat: Bool {
+        guard let record, !record.lines.isEmpty else { return false }
+        if let meeting = coordinator.meeting, meeting.isActive, meeting.fileURL == url { return false }
+        return true
+    }
 
     var body: some View {
         Group {
@@ -1010,6 +1108,17 @@ struct MeetingDocumentView: View {
         .onDisappear {
             player.stop()
             flush()
+            if coordinator.chatOfferedFor == url { coordinator.chatOfferedFor = nil }
+            coordinator.chatDocked = false
+            LibraryWindowController.giveRoomBack()
+        }
+        // The toast stands clear of the bubble while this page has it.
+        .onChange(of: canChat, initial: true) { _, can in
+            if can {
+                coordinator.chatOfferedFor = url
+            } else {
+                if coordinator.chatOfferedFor == url { coordinator.chatOfferedFor = nil }
+            }
         }
         // A new summary landed in the file: take it, and only it — the
         // notes here may be newer than the file's.
@@ -1067,6 +1176,40 @@ struct MeetingDocumentView: View {
                 }
             }
         }
+        // CLIO_CHAT_SHOW: the chat open; =sample with a made-up exchange in
+        // it, anything else but 1 asked of the model Settings names.
+        if let asked = ProcessInfo.processInfo.environment["CLIO_CHAT_SHOW"],
+           let record, !record.lines.isEmpty {
+            chatShown = true
+            if asked == "sample" || asked == "long" {
+                // =long: enough before it to scroll, for the rules under
+                // the head and over the field.
+                let earlier = asked == "long" ? (1...6).flatMap { index in [
+                    ChatTurn(role: .user, text: "And what about point \(index)?"),
+                    ChatTurn(role: .model, text: "Point \(index) was discussed briefly: the build is ready, the copy is drafted, and design is reviewing the table before Thursday."),
+                ] } : []
+                coordinator.chats[record.startDate] = MeetingChatState(turns: earlier + [
+                    ChatTurn(role: .user, text: "When does the beta go to testers?"),
+                    ChatTurn(role: .model, text: "On **Thursday**. The build is ready, and the release notes are to be written the morning before.\n\n- Testers who reported the import bug go first\n- The pricing table follows"),
+                    ChatTurn(role: .user, text: "Put that as one line for the team channel"),
+                ], isAnswering: true)
+            } else if asked != "1" {
+                Task { @MainActor in
+                    try? await Task.sleep(for: .seconds(1))
+                    let began = Date()
+                    coordinator.ask(asked, about: url)
+                    while coordinator.chat(for: record.startDate).isAnswering {
+                        try? await Task.sleep(for: .milliseconds(200))
+                    }
+                    let chat = coordinator.chat(for: record.startDate)
+                    let said = chat.turns.last.flatMap { $0.role == .model ? $0.text : nil }
+                    FileHandle.standardError.write(Data(String(
+                        format: "[chat] %@ in %.1f s: %@\n", coordinator.summaryModelName,
+                        Date().timeIntervalSince(began),
+                        said ?? "FAILED: \(chat.problem ?? "no answer")").utf8))
+                }
+            }
+        }
         // CLIO_PLAY=<seconds>: presses Play, as a click on the control
         // would, and says each second where the playback has got to —
         // the one way to hear a meeting's audio without a hand on it.
@@ -1092,6 +1235,69 @@ struct MeetingDocumentView: View {
     /// toolbar, which carries its title (edited there) and its date; the
     /// pane is picked bottom left.
     private func document(_ record: MeetingRecord) -> some View {
+        let docked = chatShown && canChat
+        return HStack(spacing: 0) {
+            page(record, docked: docked)
+                // Room for the foot's controls beside one another: with
+                // the chat docked the window is no narrower than that.
+                .frame(minWidth: Self.pageMinWidth)
+                .onGeometryChange(for: ClosedRange<CGFloat>.self) {
+                    let frame = $0.frame(in: .global)
+                    return frame.minX...max(frame.minX, frame.maxX)
+                } action: { pageSpan = $0 }
+            if docked {
+                chatPanel(record)
+                    // The window's whole height: up beside the toolbar's
+                    // row, which this page's buttons have left to it.
+                    .ignoresSafeArea(edges: .top)
+                    .transition(.move(edge: .trailing))
+            }
+        }
+        .animation(.easeOut(duration: 0.2), value: docked)
+        // The window makes the room the chat takes, where it has not got
+        // it — and again if the sidebar is shown or widened beside it —
+        // and takes it back when the chat goes.
+        .onChange(of: docked ? Self.dockedWidth(sidebar: coordinator.librarySidebarWidth) : 0,
+                  initial: true) { _, needed in
+            coordinator.chatDocked = needed > 0
+            if needed > 0 {
+                LibraryWindowController.makeRoom(forContent: needed)
+            } else {
+                LibraryWindowController.giveRoomBack()
+            }
+        }
+    }
+
+    static let pageMinWidth: CGFloat = 400
+
+    /// What the window's content needs across with the chat docked, beside
+    /// a sidebar that wide: the three columns and the lines between them.
+    static func dockedWidth(sidebar: CGFloat) -> CGFloat {
+        ceil(sidebar) + pageMinWidth + MeetingChatPanel.dockedWidth + MeetingChatPanel.dockedInset + 2
+    }
+
+    private func chatPanel(_ record: MeetingRecord) -> MeetingChatPanel {
+        MeetingChatPanel(coordinator: coordinator, meeting: record.startDate,
+                         ask: { question in
+                             // As the file is now: what was just typed in
+                             // the notes is part of it.
+                             flush()
+                             coordinator.ask(question, about: url)
+                         },
+                         close: { chatShown = false })
+    }
+
+    /// The room the toolbar has for the title: from where it starts — the
+    /// page's edge, or past the window's buttons and the sidebar's when
+    /// the sidebar is hidden — to the chat and search buttons, which are at
+    /// the page's trailing edge whether the toolbar holds them or the page.
+    private func titleWidth(docked: Bool) -> CGFloat {
+        let start = max(pageSpan.lowerBound, 150)
+        let buttons = canChat ? 2 * 35 + SearchToolbarItem.spacing : 35
+        return pageSpan.upperBound - start - (buttons + 36)
+    }
+
+    private func page(_ record: MeetingRecord, docked: Bool) -> some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
                 Color.clear.frame(height: 12)
@@ -1144,9 +1350,29 @@ struct MeetingDocumentView: View {
         .toolbar {
             TitleItem {
                 DocumentTitle(title: binding(\.title), subtitle: Self.when(record),
-                              attendees: record.attendees)
+                              attendees: record.attendees,
+                              maxWidth: titleWidth(docked: docked))
             }
-            SearchToolbarItem()
+            // With the chat docked the toolbar's trailing edge is over the
+            // chat; the buttons are the page's then, below.
+            if !docked {
+                SearchToolbarItem(chat: canChat
+                    ? ChatToggle(isOn: chatShown) { chatShown.toggle() } : nil)
+            }
+        }
+        // The chat and search buttons while the chat is docked: where the
+        // toolbar had them, measured from the page's edge and not the
+        // window's, so they stay over the page and the chat has its corner.
+        .overlay(alignment: .topTrailing) {
+            if docked {
+                HStack(spacing: SearchToolbarItem.spacing) {
+                    ChatButton(toggle: ChatToggle(isOn: true) { chatShown = false })
+                    SearchButton()
+                }
+                .padding(.top, 8.5)
+                .padding(.trailing, 8)
+                .ignoresSafeArea(edges: .top)
+            }
         }
         #if DEBUG
         // For the tools: open scrolled to the end, so the toolbar has the
@@ -1576,13 +1802,15 @@ private struct VoiceNamePopover: View {
 struct PageButtonLabel: View {
     let title: String
     let dot: Bool
-    let ink: Bool
+    /// On the lime of Take Notes, where the label is black in either
+    /// appearance; else on grey, in the text's own ink.
+    let lime: Bool
 
     /// Room above and below the label.
     static let vertical: CGFloat = 10
 
     private var colour: Color {
-        ink ? Color(nsColor: .windowBackgroundColor) : Color(nsColor: .textColor)
+        lime ? Color.black : Color(nsColor: .textColor)
     }
 
     var body: some View {
@@ -1602,12 +1830,14 @@ struct PageButtonLabel: View {
 }
 
 struct PageButtonStyle: ButtonStyle {
-    let ink: Bool
+    /// The sidebar's Take Notes lime, for the page's button when it is the
+    /// only one in the window that starts a recording; grey otherwise.
+    let lime: Bool
 
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .background(ink ? Color(nsColor: .textColor).opacity(configuration.isPressed ? 0.75 : 1)
-                            : Color.primary.opacity(configuration.isPressed ? 0.14 : 0.08),
+            .background(lime ? ActivityRing.lime.opacity(configuration.isPressed ? 0.75 : 1)
+                             : Color.primary.opacity(configuration.isPressed ? 0.14 : 0.08),
                         in: Capsule())
     }
 }

@@ -533,32 +533,35 @@ private struct SystemSummaryModelRow: View {
 /// delete control. The row does not know what being chosen means — the
 /// speech model for dictation, or the language model for summaries — so the
 /// tab that shows it says.
-/// What the model is told when it writes a summary, to be changed.
+/// What the model is told when it writes a summary, or answers in the chat
+/// about a meeting, to be changed.
 ///
 /// Shows Clio's own instructions until something else is typed, and stores
 /// nothing while the text is still those — so an install that never
 /// touched them follows the default when a later version improves it.
-private struct SummaryPromptEditor: View {
+private struct PromptEditor: View {
     @Bindable var coordinator: AppCoordinator
-    /// Open from the start for the CLIO_SETTINGS_SHOW tool, when
-    /// CLIO_SETTINGS_PROMPT is set: nothing else can click it there.
-    @State private var isOpen = ProcessInfo.processInfo.environment["CLIO_SETTINGS_PROMPT"] != nil
+    /// "Instructions for the summary".
+    let title: String
+    /// Where Settings keeps the user's own, and what Clio's are.
+    let setting: WritableKeyPath<ClioCore.Settings, String>
+    let standard: String
+    /// What else the model is given, and when a change is used.
+    let caption: String
+    /// CLIO_SETTINGS_PROMPT's value that opens this one (1 the summary's,
+    /// chat the chat's): nothing else can click it in the tool.
+    let tool: String
+    @State private var isOpen = false
 
     private var isCustom: Bool {
-        !coordinator.settingsStore.settings.summaryPrompt
+        !coordinator.settingsStore.settings[keyPath: setting]
             .trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }
 
     private var text: Binding<String> {
         Binding(
-            get: {
-                isCustom ? coordinator.settingsStore.settings.summaryPrompt
-                         : MeetingSummarizer.finalInstructions
-            },
-            set: {
-                coordinator.settingsStore.settings.summaryPrompt =
-                    $0 == MeetingSummarizer.finalInstructions ? "" : $0
-            })
+            get: { isCustom ? coordinator.settingsStore.settings[keyPath: setting] : standard },
+            set: { coordinator.settingsStore.settings[keyPath: setting] = $0 == standard ? "" : $0 })
     }
 
     // Rows of the section, not a DisclosureGroup: in a grouped form one
@@ -567,11 +570,12 @@ private struct SummaryPromptEditor: View {
         LabeledContent {
             Button(isOpen ? "Done" : "Edit…") { isOpen.toggle() }
         } label: {
-            Text("Instructions for the summary")
+            Text(title)
             if isCustom {
                 Text("Changed from Clio's own.")
             }
         }
+        .onAppear(perform: openForTool)
         if isOpen {
             VStack(alignment: .leading, spacing: 8) {
                 TextEditor(text: text)
@@ -581,18 +585,21 @@ private struct SummaryPromptEditor: View {
                     .padding(6)
                     .background(.quaternary.opacity(0.5), in: RoundedRectangle(cornerRadius: 6))
                 HStack(alignment: .firstTextBaseline) {
-                    Text("The transcript, your notes and who was invited are given to the "
-                         + "model after this. Used for the next summary, and by Summarize Again.")
+                    Text(caption)
                         .font(.caption)
                         .foregroundStyle(.secondary)
                     Spacer()
                     Button("Reset to Default") {
-                        coordinator.settingsStore.settings.summaryPrompt = ""
+                        coordinator.settingsStore.settings[keyPath: setting] = ""
                     }
                     .disabled(!isCustom)
                 }
             }
         }
+    }
+
+    private func openForTool() {
+        if ProcessInfo.processInfo.environment["CLIO_SETTINGS_PROMPT"] == tool { isOpen = true }
     }
 }
 
@@ -1183,9 +1190,31 @@ private struct MeetingsTab: View {
                      : "Nothing can write one yet: download a summarization model under Settings ▸ Model.")
                     .font(.callout)
                     .foregroundStyle(.secondary)
-                SummaryPromptEditor(coordinator: coordinator)
+                PromptEditor(
+                    coordinator: coordinator, title: "Instructions for the summary",
+                    setting: \.summaryPrompt, standard: MeetingSummarizer.finalInstructions,
+                    caption: "The transcript, your notes and who was invited are given to the "
+                        + "model after this. Used for the next summary, and by Summarize Again.",
+                    tool: "1")
             } header: {
                 Text("Summaries")
+            }
+
+            Section {
+                PromptEditor(
+                    coordinator: coordinator, title: "Instructions for the chat",
+                    setting: \.chatPrompt, standard: MeetingChat.instructions,
+                    caption: "Who you are (\(NSFullUserName()), or as the invitation names you), the meeting, its notes, "
+                        + "summary and transcript are given to the model after this. "
+                        + "Used from the next question.",
+                    tool: "chat")
+            } header: {
+                Text("Chat")
+            } footer: {
+                Text("The bubble beside search, on a meeting with a transcript: questions "
+                     + "about it, answered by the model that writes summaries.")
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
             }
 
             Section {

@@ -86,6 +86,9 @@ public struct Settings: Codable, Equatable, Sendable {
     /// so a better default in a later version reaches everyone who never
     /// changed it.
     public var summaryPrompt: String = ""
+    /// The same for the chat about a meeting: empty means Clio's own
+    /// (`MeetingChat.instructions`). Who is asking is said after it either way.
+    public var chatPrompt: String = ""
     /// Whether a meeting's audio is kept beside its notes once it is over,
     /// and for how long. Off: it is deleted the moment the meeting ends.
     public var meetingAudio: MeetingAudioRetention = .off
@@ -203,6 +206,7 @@ public struct Settings: Codable, Equatable, Sendable {
         meetingsFolderPath = readOptional(.meetingsFolderPath, String.self)
         meetingSummaries = read(.meetingSummaries, defaults.meetingSummaries)
         summaryPrompt = read(.summaryPrompt, defaults.summaryPrompt)
+        chatPrompt = read(.chatPrompt, defaults.chatPrompt)
         rememberVoices = read(.rememberVoices, defaults.rememberVoices)
         meetingAudio = read(.meetingAudio, defaults.meetingAudio)
         mcpServer = read(.mcpServer, defaults.mcpServer)

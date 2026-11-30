@@ -84,6 +84,7 @@ extension AppCoordinator {
         let record = library.record(at: url)
         let wasSelected = librarySelection == .meeting(url)
         cancelSummary(url)
+        if let record { stopAnswering(record.startDate) }
         guard let trashed = try? library.trash(url) else {
             showToast(symbol: "exclamationmark.circle.fill", "Could not move to the Trash")
             return

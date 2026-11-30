@@ -22,6 +22,105 @@ private final class ScriptedModel: SummaryLanguageModel, @unchecked Sendable {
     }
 }
 
+// MARK: - A chat about a meeting
+
+@Suite("Meeting chat")
+struct MeetingChatTests {
+
+    private func record(lines: Int) -> MeetingRecord {
+        var record = MeetingRecord(title: "Sync")
+        for index in 0..<lines {
+            record.add(MeetingLine(speaker: index.isMultiple(of: 2) ? .me : .others,
+                                   start: Double(index) * 20, end: Double(index) * 20 + 5,
+                                   text: "Line \(index): something that was said in the meeting."))
+        }
+        return record
+    }
+
+    @Test("The model is told who is asking, after Clio's instructions or the user's own")
+    func whoIsAsking() async throws {
+        let model = ScriptedModel(pieceLimit: 100_000) { _, _ in "You." }
+        var record = record(lines: 2)
+        _ = try await MeetingChat.answer("What do I need to do?", about: record,
+                                         user: "Bart Bak", with: model)
+        _ = try await MeetingChat.answer("What do I need to do?", about: record,
+                                         instructions: "  Answer in Polish. ", user: "Bart Bak",
+                                         with: model)
+        #expect(model.prompts[0].instructions
+                == MeetingChat.instructions + "\n\n" + MeetingChat.about("Bart Bak"))
+        #expect(model.prompts[1].instructions == "Answer in Polish.\n\n" + MeetingChat.about("Bart Bak"))
+
+        // The invitation's name for whoever records, before the Mac's.
+        #expect(MeetingChat.user(of: record, fallback: " bigb ") == "bigb")
+        #expect(MeetingChat.user(of: record, fallback: "") == nil)
+        record.attendees = [MeetingAttendee(name: "Ana Ruiz"),
+                            MeetingAttendee(name: "Bart Bak", isMe: true)]
+        #expect(MeetingChat.user(of: record, fallback: "bigb") == "Bart Bak")
+    }
+
+    @Test("A question is one request: the notes, the summary, the whole transcript, what came before, then the question")
+    func oneRequestWhenItFits() async throws {
+        let model = ScriptedModel(pieceLimit: 100_000) { _, _ in "<think>hm</think>On Thursday." }
+        var record = record(lines: 6)
+        record.notes = "- beta date? <!--02:10-->"
+        record.summary = "### Beta\n- Thursday"
+        let history = [ChatTurn(role: .user, text: "Who was there?"),
+                       ChatTurn(role: .model, text: "Ana and Bo.")]
+        let answer = try await MeetingChat.answer("  When is the beta?\n", about: record,
+                                                  history: history, with: model)
+        #expect(answer == "On Thursday.")
+        #expect(model.prompts.count == 1)
+        let sent = try #require(model.prompts.first)
+        #expect(sent.instructions == MeetingChat.instructions)
+        #expect(sent.prompt.contains("- beta date?"))
+        #expect(!sent.prompt.contains("02:10-->"))
+        #expect(sent.prompt.contains("### Beta"))
+        #expect(sent.prompt.contains("Line 5:"))
+        #expect(sent.prompt.contains("They asked: Who was there?\nYou answered: Ana and Bo."))
+        #expect(sent.prompt.hasSuffix("Question: When is the beta?"))
+    }
+
+    @Test("A transcript too long to send is read a piece at a time for the question, and answered from what that found")
+    func piecesWhenItDoesNot() async throws {
+        let model = ScriptedModel(pieceLimit: 1_000) { instructions, prompt in
+            if instructions == MeetingChat.extractInstructions {
+                return prompt.contains("Line 0:") ? "- Me: the beta is on Thursday" : "NONE."
+            }
+            return "Thursday."
+        }
+        let answer = try await MeetingChat.answer("When is the beta?", about: record(lines: 60), with: model)
+        #expect(answer == "Thursday.")
+        let extracts = model.prompts.filter { $0.instructions == MeetingChat.extractInstructions }
+        #expect(extracts.count > 1)
+        #expect(extracts.allSatisfy { $0.prompt.hasPrefix("Question: When is the beta?") })
+        #expect(extracts.allSatisfy { $0.prompt.count <= 1_000 })
+        let last = try #require(model.prompts.last)
+        #expect(last.instructions == MeetingChat.instructions)
+        #expect(last.prompt.contains("Excerpts from the transcript:\n- Me: the beta is on Thursday\n\n"))
+        #expect(!last.prompt.contains("NONE"))
+        #expect(!last.prompt.contains("Line 30:"))
+    }
+
+    @Test("A long conversation keeps its newest turns, whole")
+    func historyIsCut() {
+        let history = (0..<50).map { ChatTurn(role: $0.isMultiple(of: 2) ? .user : .model,
+                                              text: "turn \($0) " + String(repeating: "x", count: 80)) }
+        let kept = MeetingChat.conversation(history, limit: 800)
+        #expect(kept.count <= 800)
+        #expect(kept.contains("turn 49 "))
+        #expect(!kept.contains("turn 0 "))
+        #expect(kept.hasPrefix("They asked: ") || kept.hasPrefix("You answered: "))
+    }
+
+    @Test("A model that says nothing, or fails, is an error and not an empty answer")
+    func failures() async {
+        let silent = ScriptedModel(pieceLimit: 5_000) { _, _ in "  \n" }
+        await #expect(throws: SummaryError.self) {
+            try await MeetingChat.answer("Anything?", about: record(lines: 2), with: silent)
+        }
+    }
+}
+
 @Suite("Summary models")
 struct SummaryModelTests {
 

@@ -162,6 +162,7 @@ extension AppCoordinator {
     /// unload does not wait a whole summary out.
     public func unloadSummaryModelsBeforeQuitting(within seconds: Double) async {
         for task in summaryTasks.values { task.cancel() }
+        for task in chatTasks.values { task.cancel() }
         importTask?.cancel()
         let loaded = Array(localSummaryModels.values)
         guard !loaded.isEmpty else { return }

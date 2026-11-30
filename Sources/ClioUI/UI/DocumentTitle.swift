@@ -12,15 +12,24 @@ struct DocumentTitle: View {
     let subtitle: String
     /// Nil leaves the chevron out — a dictation has no one invited.
     var attendees: [MeetingAttendee]?
+    /// The room there is for it, where the page knows: past it the name and
+    /// the date are cut short with an ellipsis. Nil, it takes what it needs.
+    var maxWidth: CGFloat?
 
     var body: some View {
+        CappedWidth(limit: maxWidth.map { max(60, $0 - 12) }) { lines }
+            .padding(.leading, 12)
+    }
+
+    private var lines: some View {
         VStack(alignment: .leading, spacing: 1) {
             // Ink, whatever the toolbar would make of it.
             Group {
                 if isEditable {
                     TextField("Meeting", text: $title)
                         .textFieldStyle(.plain)
-                        .fixedSize()
+                        .lineLimit(1)
+                        .truncationMode(.tail)
                 } else {
                     Text(title)
                         .lineLimit(1)
@@ -31,10 +40,28 @@ struct DocumentTitle: View {
             DocumentSubtitle(subtitle: subtitle, attendees: attendees)
                 .font(.system(size: 11))
         }
-        // Its whole width, or the toolbar clips the date; in from the
-        // sidebar's edge by the margin the window's own title kept.
-        .fixedSize()
-        .padding(.leading, 12)
+    }
+}
+
+/// Its content at the width it asks for, whatever the toolbar offers — the
+/// toolbar offers too little, and clipped the date — but never wider than
+/// `limit`: a document's name ran on over the chat beside the page, and
+/// would have under the toolbar's buttons in a narrow window.
+private struct CappedWidth: Layout {
+    var limit: CGFloat?
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        guard let content = subviews.first else { return .zero }
+        let ideal = content.sizeThatFits(.unspecified)
+        let width = min(ideal.width, limit ?? .infinity)
+        let fitted = content.sizeThatFits(ProposedViewSize(width: width, height: nil))
+        return CGSize(width: width, height: fitted.height)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews,
+                       cache: inout ()) {
+        subviews.first?.place(at: bounds.origin,
+                              proposal: ProposedViewSize(width: bounds.width, height: bounds.height))
     }
 }
 
@@ -62,6 +89,7 @@ struct DocumentSubtitle: View {
             if let subtitle {
                 Text(subtitle)
                     .lineLimit(1)
+                    .truncationMode(.tail)
             }
             if let attendees, !attendees.isEmpty {
                 if subtitle != nil { Text("·") }

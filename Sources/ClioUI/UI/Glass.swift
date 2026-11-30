@@ -157,17 +157,32 @@ enum ToolbarInk {
 /// Search, top right of the window, on every page. A flexible space
 /// pushes it there: on macOS a placement alone puts it at the leading
 /// edge, beside the title. A document's ⋯ is along its foot, beside Copy.
+///
+/// With a `chat`, the bubble that opens it is beside search, on its left —
+/// a saved meeting with a transcript, and nowhere else. One item for the
+/// two, so they sit as far apart as the foot's discs do.
 struct SearchToolbarItem: ToolbarContent {
+    var chat: ChatToggle?
+
     var body: some ToolbarContent {
         if #available(macOS 26.0, *) {
             ToolbarSpacer(.flexible)
             // On bare toolbar, like the title: no glass capsule of its own.
-            ToolbarItem(placement: .automatic) { SearchButton() }
+            ToolbarItem(placement: .automatic) { buttons }
                 .sharedBackgroundVisibility(.hidden)
         } else {
-            ToolbarItem(placement: .automatic) { SearchButton() }
+            ToolbarItem(placement: .automatic) { buttons }
         }
     }
+
+    private var buttons: some View {
+        HStack(spacing: Self.spacing) {
+            if let chat { ChatButton(toggle: chat) }
+            SearchButton()
+        }
+    }
+
+    static let spacing: CGFloat = 8
 }
 
 extension EnvironmentValues {
@@ -251,12 +266,42 @@ struct Chevron: View {
     /// The chevron's long side, in points: across for the pull-downs, up
     /// for the day's arrows.
     var size: CGFloat = 10
+    /// The grey, unless something is said by it: the day's arrows are the
+    /// ink itself under the pointer.
+    var colour: Color = Chevron.colour
 
     static let colour = Color.primary.opacity(0.38)
 
     var body: some View {
         Glyph(icon: icon, size: size, cropped: true)
-            .foregroundStyle(Self.colour)
+            .foregroundStyle(colour)
+    }
+}
+
+/// A day arrow: the chevron in a box as tall as the date's line, the grey
+/// every chevron is until the pointer is over it, then the ink — black in
+/// light, white in the dark — and a touch smaller while it is held down.
+struct DayArrowButtonStyle: ButtonStyle {
+    let icon: LibraryIcon
+
+    func makeBody(configuration: Configuration) -> some View {
+        Arrow(icon: icon, isPressed: configuration.isPressed)
+    }
+
+    private struct Arrow: View {
+        let icon: LibraryIcon
+        let isPressed: Bool
+        @State private var isHovered = false
+
+        var body: some View {
+            Chevron(icon: icon, colour: isHovered ? Color.primary : Chevron.colour)
+                .scaleEffect(isPressed ? 0.9 : 1)
+                .frame(width: 22, height: 24)
+                .contentShape(Rectangle())
+                .onHover { isHovered = $0 }
+                .animation(.easeOut(duration: 0.12), value: isHovered)
+                .animation(.easeOut(duration: 0.1), value: isPressed)
+        }
     }
 }
 
