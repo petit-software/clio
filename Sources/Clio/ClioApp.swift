@@ -270,15 +270,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             }
             return
         }
-        // The Settings window, alone. Its tab bar draws the icons at a size
-        // and weight that no preview reproduces, so they are judged here.
+        // The Settings window, alone.
         if ProcessInfo.processInfo.environment["CLIO_SETTINGS_SHOW"] != nil {
             NSApp.setActivationPolicy(.accessory)
             Self.applyToolAppearance()
-            // Through the Settings scene: the scene is what gives the
-            // TabView its icon-and-label tab bar, and a TabView hosted in a
-            // plain window draws a segmented control with no icons at all.
-            // A beat after launch, since the scene is not in the responder
+            // Through the Settings scene, as the menu opens it. A beat after launch, since the scene is not in the responder
             // chain until SwiftUI has finished setting up.
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
                 MenuBarController.openSettings()
@@ -324,7 +320,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             }
         }
         #endif
-        // For Settings ▸ About ▸ Developer: the card at either step, without
+        // For Settings ▸ Developer: the card at either step, without
         // starting the model download a first launch would.
         coordinator.showIntro = { [weak self] step in
             guard let self else { return }

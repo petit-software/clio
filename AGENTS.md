@@ -125,9 +125,10 @@ CLIO_METER_DUMP=/tmp/meter CLIO_METER_VOICE=voice.wav swift test --filter MeterD
 CLIO_RECORDER_STRESS=40 Clio.app/Contents/MacOS/Clio      # start/stop 40 times in a hurry on each built-in and USB input, then listen to it, then switch between them; from the bundle, not swift run
 CLIO_RECORDER_STRESS_ALL=1 CLIO_RECORDER_STRESS=40 Clio.app/Contents/MacOS/Clio   # the same, on Bluetooth headsets and iPhones too — ask whoever is wearing them first
 CLIO_SETTINGS_SHOW=1 swift run Clio                       # the Settings window, alone
-CLIO_PREVIEW=countdown swift run Clio                     # one of Settings ▸ About ▸ Developer's previews, without the click: dictation, nothing, error, call, calendar, countdown, welcome, setup, day
+CLIO_PREVIEW=countdown swift run Clio                     # one of Settings ▸ Developer's previews, without the click: dictation, nothing, error, call, calendar, countdown, welcome, setup, day
 CLIO_MENU_SHOW=1 swift run Clio                           # the app, with its menu bar menu open; no intro, so Clio stays inactive as it is for a user
 CLIO_SETTINGS_TAB=meetings CLIO_SETTINGS_SHOW=1 swift run Clio   # Settings on a given tab
+CLIO_SETTINGS_SEARCH=sum CLIO_SETTINGS_SHOW=1 swift run Clio     # …with that typed in the sidebar's search
 CLIO_SETTINGS_HEIGHT=1000 CLIO_MEMORY_GB=8 CLIO_SETTINGS_TAB=model CLIO_SETTINGS_SHOW=1 swift run Clio   # …tall enough to show the whole tab (nothing there can scroll it), as an 8 GB Mac would list the models
 CLIO_SETTINGS_PROMPT=1 CLIO_SETTINGS_HEIGHT=760 CLIO_SETTINGS_TAB=meetings CLIO_SETTINGS_SHOW=1 swift run Clio   # …with the summary's instructions open (=chat: the chat's)
 CLIO_MEETING_SHOW=recording swift run Clio                # the meeting window, simulated: recording, silent, refused, finishing, finished
@@ -361,6 +362,29 @@ registers them for the process, and without them the option is New York. A
 release made from a fresh clone ships without the font unless the files are
 put back first. It has no italic: `MarkdownStyle.apply` slants it, and
 makes bold from Medium itself — the font manager finds neither.
+
+**Settings is a sidebar, and its window is told its toolbar is unified.**
+The panes are rows down a sidebar (`SettingsPane`, `SettingsSidebar`): a
+coloured tile with the pane's glyph in white, the one showing on a grey
+ground, Developer last, under a rule, and only where
+`isDeveloperBuild` is true. Rows are buttons, not
+a `List`, so the ground is the grey drawn and not the accent a list picks.
+Beside it the pane under its name, and back and forward through the panes
+visited — one toolbar item holding both, so one capsule of glass
+(a `ControlGroup` showed only the first). A `Settings` scene's window has
+the tab bar's toolbar style — the title alone on a line, the items under
+it — and `windowToolbarStyle(.unified)` on the scene changed nothing
+(captured identical); `UnifiedToolbar` sets `toolbarStyle` on the window.
+Over the rows a search field (⌘F): while something is typed, the options
+it finds stand in the panes' place, each opening the pane it is on; Return
+opens the first, Esc clears. What it finds is `SettingsOption.all`, a list
+written by hand — an option's label and a few other words for it — and
+nothing checks it against the panes: an option added or renamed in
+`SettingsView` has to be added or renamed there. It opens the pane and
+does not scroll to the option or mark it.
+Looked at through `CLIO_SETTINGS_SHOW`, light and dark, and with
+`CLIO_SETTINGS_SEARCH`; no row, arrow or result has been clicked, and
+nothing typed in the field — nothing here can.
 
 **A `DisclosureGroup` in a grouped Settings form shows nothing.** It drew
 its label, left room under it, and never its content. The summary's
@@ -781,7 +805,7 @@ begun (`insertText` remembers), only while a meeting records. Taken out
 wherever notes are read as words: the summary's prompt, the sidebar's
 preview, Copy, the MCP tools.
 
-**Every popup can be shown on request.** Settings ▸ About ▸ Developer —
+**Every popup can be shown on request.** Settings ▸ Developer —
 the onboarding card at either step, the dictation pill through a whole
 dictation, nothing heard and an error, and the three meeting cards — each
 the real view, with nothing behind it (`AppCoordinator+Previews`,

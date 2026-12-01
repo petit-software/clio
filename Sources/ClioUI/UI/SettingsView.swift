@@ -4,65 +4,423 @@ import SwiftUI
 import UniformTypeIdentifiers
 import ClioCore
 
-/// The tabs from §6. Model and Audio-device pickers are intentionally thin
-/// here — ModelManager is Milestone 4 — but every control that Milestone 0 can
-/// honestly back is wired to the store.
+/// One pane of Settings: a row of the sidebar and the page it shows.
+enum SettingsPane: String, CaseIterable, Identifiable {
+    case general, model, audio, transcription, output, meetings, dayview
+    case about, feedback, developer
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .general: "General"
+        case .model: "Model"
+        case .audio: "Audio"
+        case .transcription: "Transcription"
+        case .output: "Output"
+        case .meetings: "Meetings"
+        case .dayview: "Day View"
+        case .about: "About"
+        case .feedback: "Feedback"
+        case .developer: "Developer"
+        }
+    }
+
+    /// The glyph on the row's tile. Developer has no drawing of its own —
+    /// it is in no release — and takes a symbol.
+    var glyph: Path? {
+        switch self {
+        case .general: SettingsIcon.general
+        case .model: SettingsIcon.model
+        case .audio: SettingsIcon.audio
+        case .transcription: SettingsIcon.transcription
+        case .output: SettingsIcon.output
+        case .meetings: SettingsIcon.meetings
+        case .dayview: SettingsIcon.dayView
+        case .about: SettingsIcon.about
+        case .feedback: SettingsIcon.feedback
+        case .developer: nil
+        }
+    }
+
+    /// The tile's colour.
+    var tint: Color {
+        switch self {
+        case .general: Color(red: 0.56, green: 0.56, blue: 0.58)
+        case .model: Color(red: 0.55, green: 0.36, blue: 0.90)
+        case .audio: Color(red: 0.98, green: 0.55, blue: 0.20)
+        case .transcription: Color(red: 0.20, green: 0.52, blue: 0.96)
+        case .output: Color(red: 0.24, green: 0.74, blue: 0.42)
+        case .meetings: Color(red: 0.94, green: 0.30, blue: 0.32)
+        case .dayview: Color(red: 0.16, green: 0.68, blue: 0.78)
+        case .about: Color(red: 0.45, green: 0.45, blue: 0.47)
+        case .feedback: Color(red: 0.90, green: 0.36, blue: 0.62)
+        case .developer: Color(red: 0.36, green: 0.34, blue: 0.90)
+        }
+    }
+
+    /// The sidebar, top to bottom, a rule between each group. Developer is
+    /// there only in builds that are not releases.
+    @MainActor static var groups: [[SettingsPane]] {
+        var groups: [[SettingsPane]] = [
+            [.general, .model, .audio, .feedback, .transcription, .output, .meetings, .dayview, .about],
+        ]
+        if AppCoordinator.isDeveloperBuild { groups.append([.developer]) }
+        return groups
+    }
+}
+
+/// Settings: the panes down a sidebar, the picked one beside it under its
+/// name, and back and forward through the panes visited.
 public struct SettingsView: View {
     @Bindable var coordinator: AppCoordinator
 
     public init(coordinator: AppCoordinator) { self.coordinator = coordinator }
 
-    /// The tab showing. Starts on General, or — for the CLIO_SETTINGS_SHOW
+    /// The pane showing. Starts on General, or — for the CLIO_SETTINGS_SHOW
     /// tool — the one CLIO_SETTINGS_TAB names.
-    @State private var tab: String = {
+    @State private var pane: SettingsPane = {
         #if DEBUG
-        ProcessInfo.processInfo.environment["CLIO_SETTINGS_TAB"] ?? "general"
-        #else
-        "general"
+        let named = ProcessInfo.processInfo.environment["CLIO_SETTINGS_TAB"]
+            .flatMap(SettingsPane.init(rawValue:))
+        if let named, SettingsPane.groups.joined().contains(named) { return named }
         #endif
+        return .general
     }()
 
+    /// The panes left behind, oldest first, and those gone back from.
+    @State private var behind: [SettingsPane] = []
+    @State private var ahead: [SettingsPane] = []
+
     /// For the CLIO_SETTINGS_SHOW tool: CLIO_SETTINGS_HEIGHT makes the
-    /// window tall enough to show a whole tab, which nothing there can
+    /// window tall enough to show a whole pane, which nothing there can
     /// scroll.
     private static let toolHeight: CGFloat? =
         ProcessInfo.processInfo.environment["CLIO_SETTINGS_HEIGHT"]
             .flatMap(Double.init).map { CGFloat($0) }
 
     public var body: some View {
-        TabView(selection: $tab) {
-            GeneralTab(coordinator: coordinator)
-                .tabItem { Label { Text("General") } icon: { SettingsIcon.general } }
-                .tag("general")
-            ModelTab(coordinator: coordinator)
-                .tabItem { Label { Text("Model") } icon: { SettingsIcon.model } }
-                .tag("model")
-            AudioTab(coordinator: coordinator)
-                .tabItem { Label { Text("Audio") } icon: { SettingsIcon.audio } }
-                .tag("audio")
-            TranscriptionTab(coordinator: coordinator)
-                .tabItem { Label { Text("Transcription") } icon: { SettingsIcon.transcription } }
-                .tag("transcription")
-            OutputTab(coordinator: coordinator)
-                .tabItem { Label { Text("Output") } icon: { SettingsIcon.output } }
-                .tag("output")
-            MeetingsTab(coordinator: coordinator)
-                .tabItem { Label { Text("Meetings") } icon: { SettingsIcon.meetings } }
-                .tag("meetings")
-            DayViewTab(coordinator: coordinator)
-                .tabItem { Label { Text("Day View") } icon: { SettingsIcon.dayView } }
-                .tag("dayview")
-            FeedbackTab(coordinator: coordinator)
-                .tabItem { Label { Text("Feedback") } icon: { SettingsIcon.feedback } }
-                .tag("feedback")
-            AboutTab(coordinator: coordinator)
-                .tabItem { Label { Text("About") } icon: { SettingsIcon.about } }
-                .tag("about")
+        NavigationSplitView(columnVisibility: .constant(.all)) {
+            SettingsSidebar(selection: pane, select: open)
+                .toolbar(removing: .sidebarToggle)
+                // After the toolbar modifier, or it is not read — as on the
+                // library's sidebar.
+                .navigationSplitViewColumnWidth(220)
+        } detail: {
+            page
+                .softTopEdge()
+                .navigationTitle(pane.title)
+                .toolbar {
+                    ToolbarItem(placement: .navigation) {
+                        // One item, so one capsule of glass round both.
+                        HStack(spacing: 2) {
+                            HistoryButton(icon: .chevronBack, help: "Back",
+                                          isEnabled: !behind.isEmpty, action: goBack)
+                            Divider().frame(height: 16)
+                            HistoryButton(icon: .chevronForward, help: "Forward",
+                                          isEnabled: !ahead.isEmpty, action: goForward)
+                        }
+                        .padding(.horizontal, 4)
+                    }
+                }
         }
-        .softTopEdge()
-        // Wide enough for nine tabs in one row.
-        .frame(width: 620, height: Self.toolHeight ?? 420)
+        .frame(width: 800, height: Self.toolHeight ?? 540)
+        .background(UnifiedToolbar())
         .floatingWindow()
+    }
+
+    @ViewBuilder
+    private var page: some View {
+        switch pane {
+        case .general: GeneralTab(coordinator: coordinator)
+        case .model: ModelTab(coordinator: coordinator)
+        case .audio: AudioTab(coordinator: coordinator)
+        case .transcription: TranscriptionTab(coordinator: coordinator)
+        case .output: OutputTab(coordinator: coordinator)
+        case .meetings: MeetingsTab(coordinator: coordinator)
+        case .dayview: DayViewTab(coordinator: coordinator)
+        case .about: AboutTab(coordinator: coordinator)
+        case .feedback: FeedbackTab(coordinator: coordinator)
+        case .developer: DeveloperTab(coordinator: coordinator)
+        }
+    }
+
+    /// A pane picked in the sidebar: what was showing goes behind, and
+    /// there is nothing ahead any more.
+    private func open(_ next: SettingsPane) {
+        guard next != pane else { return }
+        behind.append(pane)
+        ahead.removeAll()
+        pane = next
+    }
+
+    private func goBack() {
+        guard let last = behind.popLast() else { return }
+        ahead.append(pane)
+        pane = last
+    }
+
+    private func goForward() {
+        guard let next = ahead.popLast() else { return }
+        behind.append(pane)
+        pane = next
+    }
+}
+
+/// A Settings scene's toolbar is the tab bar's kind: the title alone on a
+/// line and the items under it. Unified, the back and forward buttons and
+/// the pane's name are one row. `windowToolbarStyle` on the scene changed
+/// nothing; the window is told, and told again when SwiftUI has had its say.
+private struct UnifiedToolbar: NSViewRepresentable {
+    func makeNSView(context: Context) -> Probe { Probe() }
+    func updateNSView(_ nsView: Probe, context: Context) { nsView.apply() }
+
+    final class Probe: NSView {
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            apply()
+            DispatchQueue.main.async { [weak self] in self?.apply() }
+        }
+
+        func apply() {
+            guard let window, window.toolbarStyle != .unified else { return }
+            window.toolbarStyle = .unified
+        }
+    }
+}
+
+/// Back or forward: the one chevron, the ink when there is somewhere to go
+/// and the chevron's grey when there is not.
+private struct HistoryButton: View {
+    let icon: LibraryIcon
+    let help: String
+    let isEnabled: Bool
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            Chevron(icon: icon, size: 13,
+                    colour: isEnabled ? Color.primary.opacity(0.75) : Color.primary.opacity(0.22))
+                .frame(width: 28, height: 24)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .disabled(!isEnabled)
+        .help(help)
+        .accessibilityLabel(help)
+    }
+}
+
+/// The panes, each a coloured tile and its name, the one showing on a grey
+/// ground; over them a search field, and while something is typed in it
+/// the options it finds in their place — each opens the pane it is on.
+private struct SettingsSidebar: View {
+    let selection: SettingsPane
+    let select: (SettingsPane) -> Void
+
+    @State private var query: String =
+        ProcessInfo.processInfo.environment["CLIO_SETTINGS_SEARCH"] ?? ""
+    @FocusState private var isSearching: Bool
+
+    private var isAsking: Bool { !query.trimmingCharacters(in: .whitespaces).isEmpty }
+
+    var body: some View {
+        let found = SettingsOption.matching(query)
+        ScrollView {
+            VStack(alignment: .leading, spacing: 0) {
+                if isAsking {
+                    results(found)
+                } else {
+                    panes
+                }
+            }
+            .padding(.horizontal, 10)
+            .padding(.top, 8)
+            .padding(.bottom, 10)
+        }
+        .safeAreaInset(edge: .top, spacing: 0) {
+            SettingsSearchField(query: $query, isFocused: $isSearching) {
+                if let first = found.first { select(first.pane) }
+            }
+            .padding(.horizontal, 10)
+            .padding(.top, 2)
+        }
+        // ⌘F, as in the library window.
+        .background {
+            Button("Search") { isSearching = true }
+                .keyboardShortcut("f")
+                .opacity(0)
+                .accessibilityHidden(true)
+        }
+    }
+
+    @ViewBuilder
+    private var panes: some View {
+        let groups = SettingsPane.groups
+        ForEach(Array(groups.enumerated()), id: \.offset) { index, group in
+            if index > 0 {
+                Divider()
+                    .padding(.horizontal, 6)
+                    .padding(.vertical, 10)
+            }
+            ForEach(group) { pane in
+                Button { select(pane) } label: {
+                    SettingsRow(pane: pane, isSelected: pane == selection)
+                }
+                .buttonStyle(.plain)
+                .accessibilityAddTraits(pane == selection ? .isSelected : [])
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func results(_ found: [SettingsOption]) -> some View {
+        if found.isEmpty {
+            Text("No Results")
+                .font(.system(size: 13))
+                .foregroundStyle(.secondary)
+                .frame(maxWidth: .infinity)
+                .padding(.top, 24)
+        }
+        ForEach(found) { option in
+            Button { select(option.pane) } label: {
+                SettingsResultRow(option: option)
+            }
+            .buttonStyle(.plain)
+        }
+    }
+}
+
+/// The sidebar's search: the library's magnifier, what is typed, and a ✕
+/// once there is something to clear. Return opens the first thing found;
+/// Esc clears.
+private struct SettingsSearchField: View {
+    @Binding var query: String
+    var isFocused: FocusState<Bool>.Binding
+    let openFirst: () -> Void
+
+    var body: some View {
+        HStack(spacing: 6) {
+            Glyph(icon: .search, size: 15)
+                .foregroundStyle(.secondary)
+            TextField("Search", text: $query)
+                .textFieldStyle(.plain)
+                .font(.system(size: 13))
+                .focused(isFocused)
+                .onSubmit(openFirst)
+                .onExitCommand { query = "" }
+            if !query.isEmpty {
+                Button { query = "" } label: {
+                    Image(systemName: "xmark.circle.fill")
+                        .font(.system(size: 12))
+                        .foregroundStyle(.tertiary)
+                }
+                .buttonStyle(.plain)
+                .help("Clear")
+                .accessibilityLabel("Clear")
+            }
+        }
+        .padding(.horizontal, 8)
+        .frame(height: 30)
+        .background(Color.primary.opacity(0.06),
+                    in: RoundedRectangle(cornerRadius: 9, style: .continuous))
+    }
+}
+
+/// An option found: its pane's tile, its name, and the pane under it.
+private struct SettingsResultRow: View {
+    let option: SettingsOption
+    @State private var isHovered = false
+
+    var body: some View {
+        HStack(spacing: 10) {
+            SettingsTile(pane: option.pane)
+            VStack(alignment: .leading, spacing: 1) {
+                Text(option.name)
+                    .font(.system(size: 13, weight: .medium))
+                    .foregroundStyle(.primary.opacity(0.85))
+                    .lineLimit(2)
+                    .fixedSize(horizontal: false, vertical: true)
+                Text(option.pane.title)
+                    .font(.system(size: 11))
+                    .foregroundStyle(.secondary)
+            }
+            Spacer(minLength: 0)
+        }
+        .padding(.horizontal, 6)
+        .padding(.vertical, 6)
+        .background(
+            RoundedRectangle(cornerRadius: 10, style: .continuous)
+                .fill(Color.primary.opacity(isHovered ? 0.05 : 0)))
+        .contentShape(Rectangle())
+        .onHover { isHovered = $0 }
+    }
+}
+
+private struct SettingsRow: View {
+    let pane: SettingsPane
+    let isSelected: Bool
+    @State private var isHovered = false
+
+    var body: some View {
+        HStack(spacing: 10) {
+            SettingsTile(pane: pane)
+            Text(pane.title)
+                .font(.system(size: 14, weight: .medium))
+                .foregroundStyle(.primary.opacity(0.85))
+            Spacer(minLength: 0)
+        }
+        .padding(.horizontal, 6)
+        .frame(height: 36)
+        .background(
+            RoundedRectangle(cornerRadius: 10, style: .continuous)
+                .fill(Color.primary.opacity(isSelected ? 0.09 : isHovered ? 0.04 : 0)))
+        .contentShape(Rectangle())
+        .onHover { isHovered = $0 }
+    }
+}
+
+/// A pane's glyph, white on a rounded square of its colour, lighter at the
+/// top than at the foot.
+private struct SettingsTile: View {
+    let pane: SettingsPane
+
+    var body: some View {
+        RoundedRectangle(cornerRadius: 7, style: .continuous)
+            .fill(LinearGradient(colors: [pane.tint.opacity(0.78), pane.tint],
+                                 startPoint: .top, endPoint: .bottom))
+            .overlay {
+                RoundedRectangle(cornerRadius: 7, style: .continuous)
+                    .strokeBorder(.white.opacity(0.18), lineWidth: 0.5)
+            }
+            .overlay {
+                if let glyph = pane.glyph {
+                    // The 24-point box at 14.
+                    glyph.applying(CGAffineTransform(scaleX: 14.0 / 24, y: 14.0 / 24))
+                        .fill(.white)
+                        .frame(width: 14, height: 14)
+                } else {
+                    Image(systemName: "hammer.fill")
+                        .font(.system(size: 11, weight: .semibold))
+                        .foregroundStyle(.white)
+                }
+            }
+            .frame(width: 24, height: 24)
+            .shadow(color: .black.opacity(0.10), radius: 1, y: 0.5)
+            .accessibilityHidden(true)
+    }
+}
+
+/// The Developer pane: every popup, on request. Only in builds that are
+/// not releases.
+private struct DeveloperTab: View {
+    let coordinator: AppCoordinator
+
+    var body: some View {
+        Form {
+            DeveloperSection(coordinator: coordinator)
+        }
+        .formStyle(.grouped)
     }
 }
 
@@ -1473,9 +1831,6 @@ private struct AboutTab: View {
                 }
             }
 
-            if AppCoordinator.isDeveloperBuild {
-                DeveloperSection(coordinator: coordinator)
-            }
         }
         .formStyle(.grouped)
     }
@@ -1518,11 +1873,11 @@ private struct DeveloperSection: View {
                 }
             }
         } header: {
-            Text("Developer")
+            Text("Previews")
         } footer: {
             Text("Shows each popup as it really appears, with nothing behind it: no call, "
                  + "nothing recorded, and buttons that only close it. The onboarding card is "
-                 + "the real one — its buttons do ask for permissions. This section is in "
+                 + "the real one — its buttons do ask for permissions. This pane is in "
                  + "builds made with build-app.sh and not in releases.")
                 .font(.callout)
                 .foregroundStyle(.secondary)

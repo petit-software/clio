@@ -3,7 +3,7 @@ import ClioCore
 
 /// The cards and the pill, shown on request with nothing behind them: for
 /// looking at them without a call, a calendar or a microphone. Settings ▸
-/// About ▸ Developer, in builds that are not releases.
+/// Settings ▸ Developer, in builds that are not releases.
 extension AppCoordinator {
 
     /// Whether this is a build made here rather than a release: a debug

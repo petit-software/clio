@@ -580,7 +580,7 @@ public final class AppCoordinator {
         endSession(with: .failed(message))
     }
 
-    // MARK: Previews — Settings ▸ About ▸ Developer
+    // MARK: Previews — Settings ▸ Developer
 
     /// Shows the onboarding card at a step. The app delegate owns the
     /// card's window and sets this.
