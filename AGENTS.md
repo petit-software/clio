@@ -151,6 +151,7 @@ CLIO_SIDEBAR_HIDE=1 CLIO_LIBRARY_SHOW=empty swift run Clio  # …with the sideba
 CLIO_LIBRARY_HEIGHT=460 CLIO_LIBRARY_SHOW=1 swift run Clio   # …in a short window, so the sidebar scrolls under its foot
 CLIO_LIBRARY_WIDTH=1240 CLIO_LIBRARY_SHOW=1 swift run Clio  # …wide, so the page takes its wide margins (the breakpoint is 520 pt of page)
 CLIO_SCROLLER_SHOW=1 CLIO_LIBRARY_HEIGHT=460 CLIO_LIBRARY_SHOW=1 swift run Clio   # the sidebar scrolled a little, its scroll bar kept on screen
+CLIO_REFRESH_SHOW=1 CLIO_LIBRARY_SHOW=1 swift run Clio     # the sidebar's Refresh kept on screen: it shows only under the pointer
 CLIO_MEETING_PANE=transcript CLIO_SCROLLER_SHOW=1 CLIO_LIBRARY_WIDTH=1100 CLIO_LIBRARY_SHOW=1 swift run Clio   # a long page scrolled under the toolbar, for its fade
 CLIO_SYSTEM_AUDIO_FLIP_RATE=1 CLIO_SYSTEM_AUDIO_TEST=8 Clio.app/Contents/MacOS/Clio   # flips the output's rate mid-capture (and back): the tap must rebuild and keep hearing
 CLIO_SYSTEM_AUDIO_TEST=7 CLIO_SYSTEM_AUDIO_OUT=/tmp/t.wav Clio.app/Contents/MacOS/Clio   # the tap, while something plays; from the bundle
@@ -417,6 +418,22 @@ lime one and lime itself, with a black label, when the sidebar is hidden. A note
 transcript has Record in the middle of its bar: the recording is started
 into those notes (`MeetingSession.adopt`), one file, not a second meeting. The button was drawn by hand as an overlay for one
 commit; laid out past the title bar's safe area it sat wrong and looked it.
+
+**Refresh asks the servers; it does not only read again.** An event added
+elsewhere a moment ago is on the calendar's server and not yet in the Mac's
+store, so reading the store again shows nothing new and the app looked as
+if it needed relaunching. The sidebar's foot has Refresh across from Take
+Notes (`RefreshButton`, ⌘R), shown as the day's arrows are, only while the
+pointer is over the sidebar: `MeetingCalendar.synchronize` calls
+`refreshSourcesIfNecessary` and reads at once, what the servers send
+arrives as a store change and is read then, and the meetings folder is
+scanned again (`AppCoordinator.refreshLibrary`). `refresh` also starts
+listening to the store whenever access is there — access granted in System
+Settings, not by Clio's prompt, was not listened to until the next launch.
+Its glyph is drawn in code from `refresh.svg`'s numbers (`SVGPath` reads no
+arcs) and made one outline, since even-odd cut holes where its strokes
+cross. Not seen: a real event arriving after a press — the button has been
+looked at held on screen and nothing here can click it.
 
 **`scrollIndicators(.hidden)` does nothing on it either.** A `List` on macOS
 is an `NSTableView` in its own scroll view, and the modifier never reaches

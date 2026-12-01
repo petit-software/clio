@@ -394,6 +394,17 @@ struct LibraryView: View {
             HStack(spacing: 8) {
                 takeNotesButton
                 Spacer(minLength: 0)
+                // Refresh, across the foot from Take Notes and shown as
+                // the day's arrows are: only under the pointer. The
+                // calendar's servers are asked for what is new and the
+                // folder is read again. ⌘R works whether it shows or not.
+                RefreshButton { coordinator.refreshLibrary() }
+                    .help("Refresh the calendar and meetings (⌘R)")
+                    .keyboardShortcut("r", modifiers: .command)
+                    .focusable(false)
+                    .opacity(showsRefresh ? 1 : 0)
+                    .allowsHitTesting(showsRefresh)
+                    .animation(.easeOut(duration: 0.18), value: showsRefresh)
             }
             // The same insets as a document's bar, so the two line up
             // across the split.
@@ -498,6 +509,12 @@ struct LibraryView: View {
     /// sidebar. Not while the keyboard is in it — the sidebar has the
     /// keyboard from the moment the window opens, so they never went away.
     private var showsDayArrows: Bool { isOverSidebar }
+
+    /// Refresh shows as the arrows do. CLIO_REFRESH_SHOW keeps it on
+    /// screen: nothing else puts a pointer over the sidebar for a capture.
+    private var showsRefresh: Bool {
+        isOverSidebar || ProcessInfo.processInfo.environment["CLIO_REFRESH_SHOW"] != nil
+    }
 
     /// Two arrows side by side with nothing behind them: beside the date
     /// a capsule read as a second title. Each is clickable over a box the

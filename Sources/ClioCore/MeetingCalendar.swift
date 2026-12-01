@@ -214,6 +214,18 @@ public final class MeetingCalendar {
     public var current: MeetingEvent? { MeetingEventMatching.current(in: events) }
     public var upcoming: [MeetingEvent] { MeetingEventMatching.upcoming(in: events) }
 
+    /// Asks the calendar's servers for what is new, then reads the day
+    /// again: an event added elsewhere a moment ago is on the server and
+    /// not yet in the Mac's store, and nothing says when the store will
+    /// next ask. What the servers send back arrives as a store change and
+    /// is read then; this reads at once too, for what the store already had.
+    public func synchronize() {
+        if let store, Self.currentAccess() == .granted {
+            store.refreshSourcesIfNecessary()
+        }
+        refresh()
+    }
+
     public func refresh() {
         guard let store else { return }
         access = Self.currentAccess()
@@ -222,6 +234,10 @@ public final class MeetingCalendar {
             onChange?()
             return
         }
+        // Access granted in System Settings, not by our own prompt, never
+        // came through `requestAccess`: without this the store's changes
+        // were not listened for until the next launch.
+        startObserving()
         let calendar = Calendar.current
         let start = calendar.startOfDay(for: Date())
         let end = calendar.date(byAdding: .day, value: 1, to: start) ?? Date()

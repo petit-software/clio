@@ -89,6 +89,13 @@ extension AppCoordinator {
         }
     }
 
+    /// The sidebar's Refresh: the calendar asked for what is new, and the
+    /// meetings folder read again.
+    public func refreshLibrary() {
+        calendar.synchronize()
+        library?.reload()
+    }
+
     /// Re-reads the events into a panel already on screen — a calendar
     /// change, or a setting moved while previewing.
     public func refreshVisibleDay() {

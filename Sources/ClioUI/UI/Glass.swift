@@ -305,6 +305,51 @@ struct DayArrowButtonStyle: ButtonStyle {
     }
 }
 
+/// Refresh, at the sidebar's foot: the circling arrow in the chevrons'
+/// grey, the ink under the pointer, a touch smaller while held — a day
+/// arrow's manners — and one turn when pressed, since nothing else on
+/// screen need change to show it was heard.
+struct RefreshButton: View {
+    let action: () -> Void
+    @State private var turns = 0.0
+
+    var body: some View {
+        Button("Refresh") {
+            withAnimation(.easeInOut(duration: 0.6)) { turns += 1 }
+            action()
+        }
+        .buttonStyle(Style(turns: turns))
+        .accessibilityLabel("Refresh")
+    }
+
+    private struct Style: ButtonStyle {
+        let turns: Double
+
+        func makeBody(configuration: Configuration) -> some View {
+            Mark(turns: turns, isPressed: configuration.isPressed)
+        }
+    }
+
+    private struct Mark: View {
+        let turns: Double
+        let isPressed: Bool
+        @State private var isHovered = false
+
+        var body: some View {
+            Glyph(icon: .refresh, size: 18)
+                .foregroundStyle(isHovered ? Color.primary : Chevron.colour)
+                .rotationEffect(.degrees(turns * 360))
+                .scaleEffect(isPressed ? 0.9 : 1)
+                // As tall as Take Notes beside it.
+                .frame(width: 35, height: 35)
+                .contentShape(Rectangle())
+                .onHover { isHovered = $0 }
+                .animation(.easeOut(duration: 0.12), value: isHovered)
+                .animation(.easeOut(duration: 0.1), value: isPressed)
+        }
+    }
+}
+
 /// Which of a meeting's panes is showing, as a pull-down on glass: the
 /// name and one chevron, not the popup's pair. Glass drawn around a plain
 /// menu, as the ⋯ is, since a Menu ignores the glass button style.

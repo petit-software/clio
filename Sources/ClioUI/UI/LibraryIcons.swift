@@ -15,6 +15,7 @@ enum LibraryIcon: Sendable {
     case copy, ellipsis, sidebar, search, chat, calendar, transcript
     case chevronDown, chevronBack, chevronForward
     case todoOpen, todoDone
+    case refresh
 
     /// The glyph in its 24-point box, y down.
     var path: Path { Self.paths[self]! }
@@ -42,6 +43,24 @@ enum LibraryIcon: Sendable {
             // arrows cannot drift apart.
             .chevronForward: back.applying(CGAffineTransform(a: -1, b: 0, c: 0, d: 1, tx: 24, ty: 0)),
             .todoDone: parse(TodoDone),
+            // refresh.svg is an arc and a corner for its arrowhead, stroked
+            // 2 wide (2.41 before its scale), and SVGPath reads no arcs: the same, drawn here. Made
+            // on a circle of radius 9 and brought in to the grid's margins.
+            .refresh: Path(Path { arrow in
+                arrow.addArc(center: CGPoint(x: 12, y: 12), radius: 9,
+                             startAngle: .degrees(19.5), endAngle: .degrees(315), clockwise: false)
+                arrow.addLine(to: CGPoint(x: 23, y: 10))
+                arrow.move(to: CGPoint(x: 23, y: 4))
+                arrow.addLine(to: CGPoint(x: 23, y: 10))
+                arrow.addLine(to: CGPoint(x: 17, y: 10))
+            }
+            .applying(CGAffineTransform(translationX: -12.8, y: -12)
+                .concatenating(CGAffineTransform(scaleX: 0.83, y: 0.83))
+                .concatenating(CGAffineTransform(translationX: 12, y: 12)))
+            .strokedPath(StrokeStyle(lineWidth: 2, lineCap: .round, lineJoin: .round))
+            // The strokes cross at the arrowhead's corner, and even-odd
+            // would cut holes where they do: one outline, no overlaps.
+            .cgPath.normalized(using: .winding)),
             // The file is a circle of radius 9 stroked 2 wide, and SVGPath
             // reads no circles: the same ring, as two filled even-odd.
             .todoOpen: Path { ring in
