@@ -125,6 +125,46 @@ public enum WaveformIcon {
     static let levelSteps = 8
     private static var liveCache: [Int: NSImage] = [:]
 
+    /// Which of the meter's five bars each of the mark's four moves to.
+    /// The pill's five are the mark's five elements in order; the third is
+    /// the dot, which sits the animation out here.
+    static let bandOfBar = [0, 1, 3, 4]
+
+    /// How finely a bar's height is told apart: a step is under half a
+    /// pixel of the tallest bar at 2×, so the motion is as smooth as the
+    /// menu bar can show and a steady voice still reuses images.
+    static let bandSteps = 32
+    private static var bandCache: [Int: NSImage] = [:]
+
+    /// The mark driven by the meter's bars, each 0…1 — the readings the
+    /// pill's bars are drawn from, so the two move alike: each of the
+    /// mark's bars to its own band, where `live(level:)` moved all four
+    /// to one level in eight steps and read as a different, slower meter.
+    /// Fewer than five readings: all four to `fallback`.
+    public static func live(bands: [CGFloat], fallback: CGFloat = 0) -> NSImage {
+        let steps = bandOfBar.map { band -> Int in
+            let value = bands.count == 5 ? bands[band] : fallback
+            return max(0, min(bandSteps, Int((value * CGFloat(bandSteps)).rounded())))
+        }
+        let key = steps.reduce(0) { $0 * (bandSteps + 1) + $1 }
+        if let cached = bandCache[key] { return cached }
+        // Kept small: four bars at 33 heights is a million poses, and a
+        // voice visits a few thousand of them.
+        if bandCache.count > 4_000 { bandCache.removeAll(keepingCapacity: true) }
+
+        let middle = designSize.height / 2
+        let moving = bars.filter { !$0.isDot }
+        let scaled = zip(moving, steps).map { bar, step -> Bar in
+            let floor = barWidth
+            let height = floor + (bar.height - floor) * CGFloat(step) / CGFloat(bandSteps)
+            return Bar(x: bar.x, y: middle - height / 2, height: height)
+        }
+        let image = render(bars: scaled)
+        image.accessibilityDescription = "Clio — listening"
+        bandCache[key] = image
+        return image
+    }
+
     // MARK: Drawing
 
     static func render(bars: [Bar], opacity: CGFloat = 1) -> NSImage {

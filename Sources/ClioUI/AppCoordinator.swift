@@ -37,6 +37,10 @@ public final class AppCoordinator {
 
     /// True once the microphone is actually running. The pill is up before
     /// this, so it can say it is waking rather than pretend to hear.
+    /// The five bars of the meter, as the pill is given them — for the
+    /// menu bar's mark, which moves to the same readings. Empty when
+    /// nothing is being recorded, or the microphone is still waking.
+    public private(set) var inputBands: [Float] = []
     public private(set) var captureIsLive = false {
         didSet { overlay?.model.captureIsLive = captureIsLive }
     }
@@ -256,6 +260,7 @@ public final class AppCoordinator {
 
         recorder.onBands = { [weak self] bands in
             self?.overlay?.model.bands = bands
+            self?.inputBands = bands
         }
         recorder.onLevel = { [weak self] level in
             guard let self else { return }

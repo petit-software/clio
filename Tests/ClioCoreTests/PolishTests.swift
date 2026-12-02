@@ -42,6 +42,28 @@ func silenceReturnsNil() {
     #expect(VoiceActivityTrimmer.trim([], sensitivity: 0.5) == nil)
 }
 
+@Test("A voice quieter than the slider's threshold is still speech: trimmed against its own loudest moment, and only a clip quiet throughout is nothing")
+func aQuietVoiceIsNotSilence() throws {
+    // −31 dBFS is the threshold at the slider's middle; a tone at 0.015
+    // peak is an RMS of about −39.5: under it, as a voice across a desk is.
+    #expect(VoiceActivityTrimmer.energyThreshold(for: 0.4674) > 0.027)
+    let quiet = makeClip(leadingSilence: 2.0, tone: 1.0, trailingSilence: 2.0, amplitude: 0.015)
+    let result = try #require(VoiceActivityTrimmer.trim(quiet, sensitivity: 0.4674))
+    let seconds = Double(result.samples.count) / AudioRecorder.sampleRate
+    #expect(seconds > 0.9 && seconds < 1.6)
+    #expect(result.trimmedLeadingSeconds > 1.5)
+
+    // The hiss of a room, under −48 dBFS throughout: nothing.
+    let hiss = makeClip(leadingSilence: 0, tone: 3.0, trailingSilence: 0, amplitude: 0.003)
+    #expect(VoiceActivityTrimmer.trim(hiss, sensitivity: 0.4674) == nil)
+    // A loud voice is cut where the slider says, as before: the quiet
+    // stretch beside it is silence.
+    let both = makeClip(leadingSilence: 0, tone: 1.0, trailingSilence: 0, amplitude: 0.015)
+        + makeClip(leadingSilence: 0.5, tone: 1.0, trailingSilence: 0.5, amplitude: 0.3)
+    let loud = try #require(VoiceActivityTrimmer.trim(both, sensitivity: 0.4674))
+    #expect(loud.trimmedLeadingSeconds > 1.2)
+}
+
 @Test("Speech with no surrounding silence is left essentially alone")
 func speechIsNotClipped() throws {
     let clip = makeClip(leadingSilence: 0, tone: 1.0, trailingSilence: 0)
@@ -66,12 +88,21 @@ func sensitivityIsInverted() {
     #expect(VoiceActivityTrimmer.energyThreshold(for: 5) == sensitive)
 }
 
-@Test("A quiet clip survives at high sensitivity but not at low")
+@Test("The slider says where a clip is cut, not whether a quiet one is heard")
 func sensitivityChangesDetection() {
     let quiet = makeClip(leadingSilence: 0.5, tone: 0.5,
                          trailingSilence: 0.5, amplitude: 0.03)
     #expect(VoiceActivityTrimmer.trim(quiet, sensitivity: 1.0) != nil)
-    #expect(VoiceActivityTrimmer.trim(quiet, sensitivity: 0.0) == nil)
+    // Under the threshold at the least sensitive — and no longer thrown
+    // away for it: it is the loudest thing in the clip.
+    #expect(VoiceActivityTrimmer.trim(quiet, sensitivity: 0.0) != nil)
+    // Beside something louder, the least sensitive setting cuts it off
+    // and the most sensitive keeps it.
+    let both = quiet + makeClip(leadingSilence: 0, tone: 0.5, trailingSilence: 0.5, amplitude: 0.5)
+    let strict = VoiceActivityTrimmer.trim(both, sensitivity: 0.0)
+    let lenient = VoiceActivityTrimmer.trim(both, sensitivity: 1.0)
+    #expect((strict?.trimmedLeadingSeconds ?? 0) > 1.2)
+    #expect((lenient?.trimmedLeadingSeconds ?? 9) < 0.6)
 }
 
 // MARK: - History

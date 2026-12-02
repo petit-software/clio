@@ -32,6 +32,23 @@ struct WaveformIconTests {
         #expect(abs(aspect - designAspect) < 0.06)
     }
 
+    @Test("The mark moves to the meter's own bars: each of its four to a band of its own, the dot's band left out, one image for one pose")
+    func followsTheBands() {
+        let resting = WaveformIcon.resting.size
+        let quiet = WaveformIcon.live(bands: [0, 0, 0, 0, 0])
+        let loud = WaveformIcon.live(bands: [1, 1, 1, 1, 1])
+        #expect(quiet.size == resting && loud.size == resting)
+        #expect(quiet.isTemplate && loud.isTemplate)
+        #expect(quiet !== loud)
+        // The same pose is the same image; the third band is the dot's
+        // and moves nothing.
+        #expect(WaveformIcon.live(bands: [0.5, 0.2, 0, 0.9, 0.1]) === WaveformIcon.live(bands: [0.5, 0.2, 1, 0.9, 0.1]))
+        #expect(WaveformIcon.live(bands: [0.5, 0.2, 0, 0.9, 0.1]) !== WaveformIcon.live(bands: [0.5, 0.2, 0, 0.9, 0.6]))
+        // No readings yet: flat, as the quiet pose is.
+        #expect(WaveformIcon.live(bands: []) === quiet)
+        #expect(WaveformIcon.bandOfBar.count == WaveformIcon.bars.filter { !$0.isDot }.count)
+    }
+
     @Test("Every pose is the same size, so the menu bar does not shift")
     func posesShareOneSize() {
         let resting = WaveformIcon.resting.size

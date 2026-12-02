@@ -66,14 +66,38 @@ public final class MenuBarController: NSObject, NSMenuDelegate {
         }
     }
 
+    /// The bars as the mark last drew them.
+    private var shownBands: [CGFloat] = []
+
+    /// The mark's bars a step nearer the meter's reading.
+    ///
+    /// The pill eases each bar to a new reading over 0.12 s
+    /// (`LevelMeter`, `.smooth`); a reading arrives every thirtieth of a
+    /// second, and going six tenths of the way at each lands in the same
+    /// time. Drawn at the readings themselves the mark was the quicker of
+    /// the two, and jittered where the pill glides; drawn from one level
+    /// in eight steps, as it was, it was the slower. Empty readings — the
+    /// microphone still waking, the recording over — are flat bars, at once.
+    private func easedBands(towards target: [Float]) -> [CGFloat] {
+        guard target.count == 5 else {
+            shownBands = []
+            return []
+        }
+        if shownBands.count != 5 { shownBands = Array(repeating: 0, count: 5) }
+        for index in 0..<5 {
+            shownBands[index] += (CGFloat(target[index]) - shownBands[index]) * 0.6
+        }
+        return shownBands
+    }
+
     /// The menu bar icon. It has to read at a glance whether we're recording.
     private var icon: NSImage {
         switch coordinator.state {
         case .recording:
             // The mark itself becomes the level meter — same silhouette,
-            // moving. Quantised and cached inside WaveformIcon, so a steady
-            // voice does not redraw the menu bar 30 times a second.
-            return WaveformIcon.live(level: coordinator.inputLevel)
+            // moving, and to the readings the pill's bars move to: each
+            // bar its own band, eased as the pill eases them.
+            return WaveformIcon.live(bands: easedBands(towards: coordinator.inputBands))
 
         case .failed:
             // The one state that earns a different glyph: something is wrong

@@ -77,7 +77,7 @@ document. Clio has a Dock icon only while it is open.
 ## Three targets, and why
 
 - **`ClioCore`** — no SwiftUI. Everything with real logic, so it is testable
-  without standing up an app. All 313 tests live here.
+  without standing up an app. All 315 tests live here.
 - **`ClioUI`** — every view, plus `AppCoordinator`. A **library**, not part of
   the executable, because Xcode renders `#Preview` dependably in a library and
   flakily in an executable. That is the only reason it exists.
@@ -87,7 +87,7 @@ document. Clio has a Dock icon only while it is open.
 
 ```sh
 swift build
-swift test                                  # 313 tests, 40 suites, no network (one of them over HTTP, on the loopback address)
+swift test                                  # 315 tests, 40 suites, no network (one of them over HTTP, on the loopback address)
 ./scripts/build-app.sh                      # Clio.app, Developer ID signed
 ./scripts/release.sh                        # notarized, stapled DMG in dist/
 ./scripts/generate-appcast.sh               # signs it, writes dist/appcast.xml
@@ -920,6 +920,18 @@ granted the calendar for meetings — so `dayViewOnWake` starts false, and
 nothing was carried over from DayView's own preferences
 (`com.bartbak.dayview`).
 
+**"No speech detected", with the pill's bars moving.** The trimmer's
+threshold is a fixed loudness — −31 dBFS at the slider's middle — and the
+pill's meter is not: it moves to a voice at any level. A voice into a
+display's microphone from across a desk peaks under that threshold, and
+the whole dictation was thrown away as silence while the bars danced. The
+slider now says where a clip is cut when something reaches its threshold;
+a clip in which nothing does is trimmed against its own loudest tenth of
+a second, and is nothing only when that is under −48 dBFS
+(`VoiceActivityTrimmer.faintestSpeech`). Reasoned from the numbers and
+tested on tones; the recording that failed was not kept, so that its
+loudest moment was between the two is the explanation, not a measurement.
+
 **A dictation that took two seconds was waiting, not transcribing.**
 Measured on large-v3 turbo (`DictationLatency`): 0.6–0.8 s from the audio
 to the words whether one second was said or six, the same after seven
@@ -1324,7 +1336,12 @@ Not verified, and worth knowing:
   left from before the rename. notarytool credentials cannot be renamed without
   the App Store Connect key.
 - The overlay's level meter and the menu bar mark are drawn separately and do
-  not share code, though they share a design.
+  not share code, though they share a design — and their
+  readings: the mark's four bars move to the meter's bands (the dot's left
+  out), eased six tenths of the way each thirtieth of a second, which is
+  the pill's 0.12 s. Before, the mark moved all four to one level, in eight
+  steps, on another envelope, and read as the slower meter. Not watched
+  side by side: nothing here can open a microphone.
 - `HotkeyTests`' "Push to talk ends on the release of the chord that started
   it" counts ten milliseconds against sixty on the main actor and fails about
   half the time in a full `swift test`. It passes alone, every time.
