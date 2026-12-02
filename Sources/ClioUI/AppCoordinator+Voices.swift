@@ -44,6 +44,49 @@ extension AppCoordinator {
         return names
     }
 
+    /// The names of a saved meeting's voices worked out again from its
+    /// transcript, by the model Settings names, and printed beside the
+    /// guesses the file has: what the model was shown about who each voice
+    /// speaks of, what it answered, and what stands after the invitation's
+    /// rules. Reads only — unless `write`, when the guesses go into the
+    /// file (never over a name the user gave) and the voiceprints follow.
+    ///
+    ///     CLIO_NAME_VOICES="$HOME/Documents/Clio Meetings/<file>.md" Clio.app/Contents/MacOS/Clio
+    public func runVoiceNamingCheck(file: URL, write: Bool) async -> String {
+        if library == nil { library = MeetingLibrary(folder: file.deletingLastPathComponent()) }
+        guard let library, let record = library.record(at: file) else {
+            return "[voices] FAILED: no meeting at \(file.path)"
+        }
+        guard let model = summaryModel else { return "[voices] FAILED: no summary model" }
+        var report: [String] = []
+        let before = record.voiceNumbers.map { "\($0): \(record.voices[$0]?.name ?? "—")" }
+        report.append("[voices] in the file: " + before.joined(separator: ", "))
+        let prompt = SpeakerNamer.prompt(for: record, limit: model.pieceLimit)
+        // Whole when it is an excerpt; a transcript given whole is in the file.
+        report.append("[voices] prompt, \(prompt.count) characters"
+                      + (prompt.count > 20_000 ? ", up to the transcript:" : ":"))
+        report.append(prompt.count > 20_000
+                      ? prompt.components(separatedBy: "\n\nTranscript:\n").first ?? "" : prompt)
+        await makeRoomForSummary(by: model, ending: nil)
+        let names = await SpeakerNamer.names(for: record, with: model)
+        let after = record.voiceNumbers.map { "\($0): \(names[$0] ?? "—")" }
+        report.append("[voices] by \(summaryModelName): " + after.joined(separator: ", "))
+        if write {
+            var current = library.record(at: file) ?? record
+            for voice in current.voiceNumbers where current.voices[voice]?.confirmed != true {
+                current.name(voice: voice, as: names[voice] ?? "", confirmed: false)
+            }
+            do {
+                try library.save(current, at: file)
+                await voiceMemory.rename(current)
+                report.append("[voices] written to the file")
+            } catch {
+                report.append("[voices] FAILED to write: \(error.localizedDescription)")
+            }
+        }
+        return report.joined(separator: "\n")
+    }
+
     /// A voice was named, or its name taken away, by hand — in a live
     /// meeting or a saved one. The voiceprints kept for the meeting follow.
     public func voicesRenamed(in record: MeetingRecord) {

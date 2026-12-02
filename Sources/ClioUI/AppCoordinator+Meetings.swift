@@ -76,10 +76,47 @@ extension AppCoordinator {
             meetingCallApp = callApp ?? Self.callInProgress(event: event)
             callWatch.meetingStarted()
             showMeetingWindow()
+            watchCallWindow(for: session, event: event)
             await session.start()
             if case .failed(let reason) = session.phase {
                 meetingProblem = reason
             }
+        }
+    }
+
+    /// Has the call's own window read for as long as `session` records:
+    /// who is on the call, and who it marks as speaking, for the names in
+    /// the transcript. Zoom's desktop app, whenever it is running — a
+    /// meeting started from the menu before the call is joined is watched
+    /// too; a look that finds no call costs little and says nothing.
+    /// Only where Settings ▸ Meetings allows it and Clio already has the
+    /// Accessibility permission: nothing here asks for it.
+    func watchCallWindow(for session: MeetingSession, event: MeetingEvent?) {
+        callWindowWatcher?.stop()
+        callWindowWatcher = nil
+        guard settingsStore.settings.readsCallWindow, CallWindowReader.isAllowed else { return }
+        // Whoever records, as the invitation and the Mac know them: the
+        // window marks them only while its participants panel is open.
+        var me = [NSFullUserName()]
+        if let invited = SpeakerRoster(attendees: event?.attendees ?? []).me { me.append(invited) }
+        let start = session.record.startDate
+        let watcher = CallWindowWatcher(me: me) {
+            Date().timeIntervalSince(start)
+        }
+        callWindowWatcher = watcher
+        watcher.start()
+        // As each line of the call arrives: who was marked speaking then.
+        session.callSoFar = { watcher.observation }
+        session.callObservation = { [weak self] in
+            watcher.stop()
+            if self?.callWindowWatcher === watcher { self?.callWindowWatcher = nil }
+            let seen = watcher.observation
+            let counts = watcher.counts
+            // In Console, under Clio: the first thing to look at when a
+            // meeting's names did not come from the call.
+            NSLog("[call] window read: %d looks, %d with a speaker, %d on the call",
+                  counts.looks, counts.withSpeaker, seen.joined.count)
+            return seen
         }
     }
 
@@ -188,7 +225,10 @@ extension AppCoordinator {
                 finish()
             }
         }
-        if meeting.phase != .finished { meeting.abandon() }
+        if meeting.phase != .finished {
+            callWindowWatcher?.stop()
+            meeting.abandon()
+        }
     }
 
     /// The live meeting, in the library window.

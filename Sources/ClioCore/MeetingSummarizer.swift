@@ -40,14 +40,20 @@ public enum MeetingSummarizer {
         return nil
     }
 
+    /// The most transcript summarized in one request, whatever the model
+    /// could hold: about twenty minutes of talk.
+    static let wholeLimit = 12_000
+
     /// The built-in model's piece: about 1,500 tokens.
     static let pieceLimit = 5_000
 
     static let pieceInstructions = """
         You summarize part of a meeting transcript. Lines are marked "Me" (the \
-        person taking notes) or "Others" (everyone else on the call). Write \
+        person taking notes), with a speaker's name, or "Others" (everyone \
+        else on the call). Write \
         short bullet points of what was said: facts, decisions, numbers, names, \
-        dates, and anything someone agreed to do. Leave out greetings and small \
+        dates, and anything someone agreed to do — saying who, by the name the \
+        transcript has for them ("Me" stays "Me"). Leave out greetings and small \
         talk. Use only what is in the transcript.
         """
 
@@ -60,7 +66,18 @@ public enum MeetingSummarizer {
         Format, in Markdown:
         - A "### " heading per topic, named after what was actually discussed \
         (never "Discussion" or "Key points").
-        - Short factual bullets under each heading.
+        - At most eight headings: related points go under one, and nobody's \
+        comments get a heading of their own.
+        - Short factual bullets under each heading, six at most: what was \
+        shown or proposed, what was decided, what is still open. Where it \
+        matters who, name them in the sentence ("Ana will prototype it"); \
+        never a name or a label in brackets after a bullet or a heading. \
+        When you are told who "Me" is, write their name, never "Me".
+        - Leave out greetings and small talk — birthdays, the weather, \
+        whether everyone can be heard.
+        - Give each topic room for how long it was discussed: one somebody \
+        presented at length gets more bullets than one mentioned in passing, \
+        wherever in the meeting it came.
         - A final "### Next steps" heading with "- [ ] task — owner" items, if \
         anyone agreed to do anything. Leave it out if not.
         No introduction, no conclusion, nothing that was not said.
@@ -88,10 +105,17 @@ public enum MeetingSummarizer {
         let limit = max(1_000, model.pieceLimit)
         var material = record.transcriptText
         var label = "Transcript"
+        // A transcript is read a piece at a time well before it stops
+        // fitting: an hour and a half given whole to Gemma 3 12B (55,000
+        // characters, inside its 32k context) came back as a summary of
+        // its first ten minutes — the birthdays — with one line for the
+        // half hour somebody presented in.
+        var size = min(limit, wholeLimit)
         // Map, then reduce again if the bullets are still too long.
-        for _ in 0..<3 where material.count > limit {
+        for _ in 0..<3 where material.count > size {
+            defer { size = limit }
             var bullets: [String] = []
-            for piece in pieces(of: material, limit: limit) {
+            for piece in pieces(of: material, limit: size) {
                 if Task.isCancelled { return nil }
                 if let answer = await respond(model, instructions: pieceInstructions, prompt: piece) {
                     bullets.append(answer)
@@ -179,6 +203,12 @@ public enum MeetingSummarizer {
             // notes" (seen on Qwen3 4B, SummaryModelIntegration).
             lines.append(attribution)
         }
+        // Who records, when the invitation says: bullets from a long
+        // transcript say "Me will apply this design", and so did the
+        // summary made of them.
+        if let me = record.attendees.first(where: { $0.isMe && !$0.declined })?.personName {
+            lines.append("\"Me\" in the transcript is \(me).")
+        }
         return lines.joined(separator: "\n")
     }
 
@@ -262,6 +292,10 @@ public enum MeetingSummarizer {
             text.removeSubrange(open.lowerBound..<close.upperBound)
         }
         text = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        // A to-do is "- [ ]" here; Gemma writes "*   [ ]" as often, which
+        // the notes do not draw as a box.
+        text = text.replacingOccurrences(of: #"(?m)^[ \t]*[*+][ \t]+\[( |x|X)\][ \t]+"#,
+                                         with: "- [$1] ", options: .regularExpression)
         if text.hasPrefix("```"), text.hasSuffix("```"), text.count > 6 {
             var lines = text.components(separatedBy: "\n")
             lines.removeFirst()

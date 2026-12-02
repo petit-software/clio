@@ -37,6 +37,14 @@ folder in Application Support, never beside the notes, so that a voice named
 once is recognised next time. Trashing a meeting removes its voiceprints;
 Settings ▸ Model ▸ Speakers turns the remembering off and forgets them all.
 
+In a Zoom call, a Google Meet call in a browser or a Slack huddle, Clio also
+reads the names the call's own window shows — who is on the call, and who it
+marks as speaking — through the Accessibility permission it has for
+dictation, so a voice gets the name the call gave it. It reads those names
+and nothing else: the screen is not recorded, nothing in the call is clicked
+or changed, and what is read stays on this Mac. Settings ▸ Meetings ▸
+Read names from the call window turns it off.
+
 A recording made somewhere else becomes a meeting too: drop it on Clio's
 window, or choose File ▸ Import Recording… while it is open.
 

@@ -193,6 +193,37 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             }
             return
         }
+        // What a call's window says, for that many seconds: every element
+        // whose text changed, to a file, and who was read as on the call
+        // and as speaking. Run during a Zoom call.
+        if let seconds = ProcessInfo.processInfo.environment["CLIO_CALL_DUMP"].flatMap(Int.init) {
+            let env = ProcessInfo.processInfo.environment
+            let file = URL(fileURLWithPath: ((env["CLIO_CALL_DUMP_OUT"] ?? "/tmp/clio-call-dump.txt") as NSString)
+                .expandingTildeInPath)
+            let enhanced = env["CLIO_CALL_ENHANCED"] != nil
+            DispatchQueue.global(qos: .userInitiated).async {
+                // CLIO_CALL_APP=meet or slack; Zoom without it.
+                let source = env["CLIO_CALL_APP"].flatMap(CallSource.init(rawValue:)) ?? .zoom
+                let report = CallWindowProbe.run(seconds: seconds, source: source,
+                                                 enhanced: enhanced, to: file)
+                FileHandle.standardError.write(Data((report + "\n").utf8))
+                exit(report.contains("FAILED") ? 1 : 0)
+            }
+            return
+        }
+        // The voices of one meeting file named again from its transcript,
+        // and printed; CLIO_NAME_VOICES_WRITE=1 puts them in the file.
+        if let path = ProcessInfo.processInfo.environment["CLIO_NAME_VOICES"] {
+            Task { @MainActor in
+                let report = await coordinator.runVoiceNamingCheck(
+                    file: URL(fileURLWithPath: (path as NSString).expandingTildeInPath),
+                    write: ProcessInfo.processInfo.environment["CLIO_NAME_VOICES_WRITE"] != nil)
+                FileHandle.standardError.write(Data((report + "\n").utf8))
+                await coordinator.unloadSummaryModelsBeforeQuitting(within: 5)
+                exit(report.contains("FAILED") ? 1 : 0)
+            }
+            return
+        }
         #if DEBUG
         // The meeting window, filled with a meeting that never happened, in
         // the state named: recording, finishing, finished, silent.

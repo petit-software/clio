@@ -18,6 +18,15 @@ public final class AppCoordinator {
             // Words dictated into a text field during a call are not part
             // of the meeting.
             meeting?.isMicrophoneSuppressed = state == .recording
+            // …and no chunk of the meeting is started while a dictation
+            // is spoken, transcribed or pasted: its words do not wait
+            // behind one.
+            if state.isBusy != oldValue.isBusy {
+                dictationStamp += 1
+                Task { [engine, busy = state.isBusy, stamp = dictationStamp] in
+                    await engine.dictationInProgress(busy, stamp: stamp)
+                }
+            }
         }
     }
     /// 0…1, driven by the recorder at ~30 Hz. The overlay's waveform.
@@ -65,6 +74,12 @@ public final class AppCoordinator {
     var isStartingMeeting = false
     /// The call the meeting belongs to, so it can stop when the call does.
     var meetingCallApp: CallApp?
+    /// Reads the call's window while the meeting records, for who is on
+    /// the call and who speaks (`watchCallWindow`).
+    var callWindowWatcher: CallWindowWatcher?
+    /// Settings ▸ Developer's dump of a call's window: what it is doing,
+    /// then what it found.
+    public var callDumpStatus: String?
     var callWatch = CallWatch()
     var callWatchTask: Task<Void, Never>?
     var meetingOffer: MeetingOfferController?
@@ -137,6 +152,13 @@ public final class AppCoordinator {
     private let feedback = FeedbackPlayer()
     /// The engine, shared with meetings one job at a time — dictation first.
     let engine: TranscriptionQueue
+    /// Orders what the queue is told about a dictation beginning and ending.
+    private var dictationStamp = 0
+    /// When the key was let go, for the timing of what follows.
+    private var releasedAt: ContinuousClock.Instant?
+    /// Where the time went in the last dictations, newest first: Settings ▸
+    /// Developer shows them, and Console has each as it happens.
+    public private(set) var dictationTimings: [String] = []
     private var overlay: OverlayController?
 
     private var resetTask: Task<Void, Never>?
@@ -224,6 +246,8 @@ public final class AppCoordinator {
         updateMCPServer()
         watchForCalls()
         startDayView()
+
+        warmSpeechModel()
 
         overlay = OverlayController()
         // Clicking the pill while it is transcribing abandons the run.
@@ -314,6 +338,7 @@ public final class AppCoordinator {
         // What a toast was holding back until it could not be undone.
         dismissToast()
         stopDayView()
+        callWindowWatcher?.stop()
         meeting?.abandon()
         settingsStore.flush()
     }
@@ -445,7 +470,11 @@ public final class AppCoordinator {
         }
         captureStart = nil
 
+        let clock = ContinuousClock()
+        let released = clock.now
+        releasedAt = released
         let captured = recorder.stop()
+        let stopped = clock.now
         inputLevel = 0
 
         guard captured.count > Int(0.2 * AudioRecorder.sampleRate) else {
@@ -483,12 +512,18 @@ public final class AppCoordinator {
                     translateToEnglish: settings.translateToEnglish,
                     initialPrompt: TranscriptFormatter.initialPrompt(
                         from: settings.customVocabulary))
-                let transcript = try await engine.transcribe(samples: samples,
-                                                             options: options,
-                                                             model: model,
-                                                             priority: .dictation)
+                let queued = clock.now
+                let (transcript, timing) = try await engine.timed(samples: samples,
+                                                                  options: options,
+                                                                  model: model,
+                                                                  priority: .dictation)
                 guard !Task.isCancelled else { return }
+                let transcribed = clock.now
                 await self?.deliver(transcript, token: token)
+                await self?.noteTiming(
+                    audio: Double(samples.count) / AudioRecorder.sampleRate,
+                    stop: stopped - released, prepare: queued - stopped,
+                    timing: timing, paste: clock.now - transcribed, total: clock.now - released)
             } catch is CancellationError {
                 return
             } catch {
@@ -496,6 +531,33 @@ public final class AppCoordinator {
                 self.fail(error.localizedDescription)
             }
         }
+    }
+
+    /// One dictation's time from the key let go to the words pasted, part
+    /// by part. "Sometimes it takes two seconds" has several possible
+    /// causes — the model not loaded, the engine busy with a meeting, a
+    /// slow stop of the microphone — and this says which.
+    private func noteTiming(audio: Double, stop: Duration, prepare: Duration,
+                            timing: TranscriptionQueue.Timing, paste: Duration, total: Duration) {
+        func ms(_ duration: Duration) -> Int {
+            Int(Double(duration.components.seconds) * 1000 + Double(duration.components.attoseconds) / 1e15)
+        }
+        let line = String(format: "%@  %.1f s said → %d ms: mic stop %d, trim %d, waited %d, load %d, transcribe %d, paste %d",
+                          Date().formatted(date: .omitted, time: .standard), audio, ms(total),
+                          ms(stop), ms(prepare), ms(timing.waited), ms(timing.loaded),
+                          ms(timing.transcribed), ms(paste))
+        NSLog("[dictation] %@", line)
+        dictationTimings.insert(line, at: 0)
+        if dictationTimings.count > 12 { dictationTimings.removeLast() }
+    }
+
+    /// Has the speech model in memory before the first key press, where
+    /// Settings keeps it there: at launch, after a wake, when another
+    /// model is chosen. Loading is a second when the system has the
+    /// model's compiled form, and it was the first dictation that paid it.
+    public func warmSpeechModel() {
+        guard settingsStore.settings.keepModelInMemory, let model = activeModel else { return }
+        Task { [engine] in try? await engine.load(model: model) }
     }
 
     private func deliver(_ transcript: Transcript, token: Int) async {

@@ -388,6 +388,9 @@ struct PaneMenu: View {
 /// their address, and all of them together.
 struct AttendeesMenu: View {
     let attendees: [MeetingAttendee]
+    /// Who the call's own window showed on the call: listed first, under
+    /// a heading, with those invited under one of their own.
+    var joined: [MeetingAttendee] = []
     /// The window's copy-and-say-so, handed in by whoever shows the menu:
     /// a menu's content is built when it opens, somewhere the window's
     /// environment was not seen to reach.
@@ -400,6 +403,22 @@ struct AttendeesMenu: View {
     }
 
     var body: some View {
+        if !joined.isEmpty {
+            Section("On the call") {
+                ForEach(Array(joined.enumerated()), id: \.offset) { _, person in
+                    Text(person.isMe ? "\(person.name) (you)" : person.name)
+                }
+            }
+            if !attendees.isEmpty {
+                Section("Invited") { invited }
+            }
+        } else {
+            invited
+        }
+    }
+
+    @ViewBuilder
+    private var invited: some View {
         if attendees.isEmpty {
             Text("No one else invited")
         } else {

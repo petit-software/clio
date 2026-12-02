@@ -40,6 +40,7 @@ One meeting, end to end.
 | 6 | added in time order, echo of the call in the mic dropped, Markdown rewritten | `ClioCore/MeetingRecord` |
 | 6½ | stop, with the speaker models installed: the call's side, written to a temporary file as it arrived, is diarized; each of the others' lines goes to the voice that spoke most of it ("Speaker 1", "Speaker 2"); a summary model names the voices the conversation names; the file is deleted | `ClioCore/SpeakerDiarization` (`StreamRecording`, `SpeakerAssignment`), `SpeakerDiarizer`, `SpeakerNamer`, `MeetingSession.identifyVoices` |
 | 6⅝ | the invitation holds the voices to itself: more voices than people invited and a small one that sounds like another is folded into it; a guess is never the name of whoever records, nor of anyone uninvited while the count allows; the last voice is the last person | `ClioCore/SpeakerRoster`, `Diarization.folded`, `SpeakerNamer.settle` |
+| 6⅝½ | while the meeting recorded, the call's window was read through Accessibility — Zoom's every 400 ms by what its tiles say, a Google Meet page or a Slack huddle once a second by the classes on its tiles: who is on the call, who it marks as speaking. At stop those who came stand in for those invited (`joined:` in the file), and a voice whose lines one person was marked as speaking through is theirs, before any rule or model | `ClioCore/CallWindow` (`CallSource`, `ZoomWindowText`, `WebCallText`, `CallLog`, `CallObservation`), `CallWindowReader` (`CallWindowWatcher`), `AppCoordinator.watchCallWindow` |
 | 6¾ | each voice's print is compared with those of earlier meetings: one they are sure of is named from them alone, the rest go to the model as evidence; then the prints are kept, under the names they ended with | `ClioCore/VoiceMemory` (`VoiceprintMatcher`), `ClioUI/AppCoordinator+Voices` |
 | 6⅞ | where Settings ▸ Meetings keeps audio: both sides encoded to AAC beside the notes (`Name.me.m4a`, `Name.others.m4a`), on the meeting's clock, renamed and trashed with the Markdown; played from the meeting's page | `ClioCore/MeetingAudio`, `ClioUI/UI/MeetingPlayer` |
 | 7 | stop: drain, then a summary — by Apple's on-device model (macOS 26), or by a downloaded GGUF run by llama.cpp, whichever Settings ▸ Model names; any saved meeting can be summarized again from its ⋯ menu | `MeetingSession.stop`, `ClioCore/MeetingSummarizer`, `LocalSummaryModel`, `ClioUI/AppCoordinator+Summaries` |
@@ -76,7 +77,7 @@ document. Clio has a Dock icon only while it is open.
 ## Three targets, and why
 
 - **`ClioCore`** — no SwiftUI. Everything with real logic, so it is testable
-  without standing up an app. All 304 tests live here.
+  without standing up an app. All 313 tests live here.
 - **`ClioUI`** — every view, plus `AppCoordinator`. A **library**, not part of
   the executable, because Xcode renders `#Preview` dependably in a library and
   flakily in an executable. That is the only reason it exists.
@@ -86,7 +87,7 @@ document. Clio has a Dock icon only while it is open.
 
 ```sh
 swift build
-swift test                                  # 304 tests, 39 suites, no network (one of them over HTTP, on the loopback address)
+swift test                                  # 313 tests, 40 suites, no network (one of them over HTTP, on the loopback address)
 ./scripts/build-app.sh                      # Clio.app, Developer ID signed
 ./scripts/release.sh                        # notarized, stapled DMG in dist/
 ./scripts/generate-appcast.sh               # signs it, writes dist/appcast.xml
@@ -106,6 +107,7 @@ Gated suites and tools, all off by default:
 CLIO_INTEGRATION=1 swift test --filter Integration        # downloads ~81 MB
 CLIO_INTEGRATION=1 CLIO_INTEGRATION_MODEL=<catalog id> swift test --filter "Integration|LongAudio"   # prove a model before offering it
 CLIO_INTEGRATION=1 swift test --filter StartupLatency     # where start() spends time
+CLIO_INTEGRATION=1 swift test --filter DictationLatency   # from the key let go to the words: the load, the first transcription, later ones, one after idling (CLIO_LATENCY_IDLE=420 for seven minutes), language given or detected; downloads nothing
 CLIO_INTEGRATION=1 swift test --filter SanitizerIntegration   # what the installed speech model says after three seconds of silence, segment by segment; downloads nothing
 CLIO_INTEGRATION=1 swift test --filter ModelResidency     # load, use and free the installed speech model and GGUF: does the memory come back; downloads nothing
 CLIO_INTEGRATION=1 CLIO_SUMMARY_MODEL=~/Library/Application\ Support/com.bartbak.clio/models/<id>/<file>.gguf swift test --filter SummaryModelIntegration   # a GGUF through llama.cpp: a prompt, then a whole meeting; downloads nothing
@@ -161,6 +163,8 @@ CLIO_VOICEPRINT_REPORT=1 Clio.app/Contents/MacOS/Clio     # the distances betwee
 open -n -W --env CLIO_CALENDAR_REPORT=1 --stderr /tmp/cal.txt "$PWD/Clio.app"; cat /tmp/cal.txt   # today's calendar as the call watch reads it: each event, your answer to it, its link, and whether a card would announce it; through `open`, because run from a shell the calendar permission asked about is the terminal's
 CLIO_MEETING_TEST=24 Clio.app/Contents/MacOS/Clio         # a real meeting, into a temp folder, Markdown printed; play `say` meanwhile
 CLIO_SUMMARIZE="$HOME/Documents/Clio Meetings/<file>.md" Clio.app/Contents/MacOS/Clio   # Summarize Again on that file with the model Settings names; writes into it, prints the summary
+open -n -W --env CLIO_CALL_DUMP=120 --stderr /tmp/call.txt /Applications/Clio.app; cat /tmp/call.txt          # during a Zoom call: its window's accessibility tree once a second for two minutes, every element whose text changed, to /tmp/clio-call-dump.txt (CLIO_CALL_DUMP_OUT), and who was read as on the call and as speaking; `--env CLIO_CALL_APP=meet` (or `slack`) for a call that is a web page; through `open`, because run from a shell the Accessibility permission asked about is the terminal's; CLIO_CALL_ENHANCED=1 sets AXEnhancedUserInterface on Zoom first
+CLIO_NAME_VOICES="$HOME/Documents/Clio Meetings/<file>.md" Clio.app/Contents/MacOS/Clio   # that file's voices named again from its transcript: what the model is shown, and the names; reads only, unless CLIO_NAME_VOICES_WRITE=1
 ```
 
 `CLIO_METER_DUMP` exists because the meter was twice shipped without being
@@ -734,6 +738,64 @@ one — a number between two others, not a measurement. A calendar that
 does not say who records switches off the elimination and cannot rule
 their name out.
 
+**A voice is nobody it speaks of, and that is read before any model is
+asked.** On a design call of three — four invited, Jessica away — Gemma 3
+12B named the first voice Alessandro, though it said "Alessandro's family
+and part of my family", and the second Jessica, of whom the first said
+"I'll talk to Jessica when she gets back". `SpeakerRoster.spokenOf` reads
+the whole transcript for who each voice names — not after "I'm" or "is",
+and not inside quotation marks: G quoted a neighbour's "Hey, G, are you
+okay?" — and `bySpeech` gives a voice left with one person invited that
+person, before the model is asked, under whose name it then stands in the
+prompt. Shown the same evidence as a sentence, the model still gave G's
+name to the other voice; so the rule goes first and a guess never undoes
+it. It needs no more voices than people invited, as the other rules do,
+and it is still a guess in the file. A long transcript (over 8,000
+characters, with an invitation) is given to the model as its start and
+then only the lines that name someone invited, with the line either side
+(`SpeakerNamer.evidence`): given all 58,000 characters it misread a
+hand-over three times said. `CLIO_NAME_VOICES` runs it on a file.
+
+**Names from the call's window are written from other tools' reports, not
+from a call.** `ZoomWindowText` parses "Name, Computer audio unmuted, Video
+on, active speaker" on a tile and "Name (Host, me)" in the participants
+panel because three open-source tools report the first and one the second
+(docs/call-names-plan.md). Clio has not read a call yet: `CLIO_CALL_DUMP`
+is the instrument, and its output from a real call is what the parser's
+tests should be rewritten against. The strings are English; a Zoom in
+another language matches nothing, and the meeting is then named as before.
+While the meeting runs, each line of the call is headed with who was
+marked speaking through it (`MeetingSession.nameAsItArrives`), on voice
+numbers of the call's own; when it stops and the speaker models are
+installed those are taken back and the diarizer's voices named from the
+timeline instead — a name typed over a live one meanwhile follows the
+person to their new number. Without the models the live names are the
+names. Settings ▸ Developer ▸ Call window dumps a minute of a call that is
+on. The participants line of a saved meeting counts who was on the call,
+where that was read.
+A call that is a web page — Google Meet, a Slack huddle — is read by
+classes instead (`WebCallText`): `kssMZb` on Meet's speaking tile is what
+two tools report, and Google's builds will change it; `defaults write
+com.bartbak.clio CallWindow.meet.speaking -array …` replaces it without a
+release. `AXManualAccessibility` is set on a browser while a meeting
+records, so that it builds a tree at all.
+`AXEnhancedUserInterface` is not set on anything — one tool needed it to
+see who speaks in Zoom, every tool sets it on browsers, and it changes how
+the other app's windows behave — unless the probe is told to. A look that finds no window changes nothing: Zoom's window
+leaves the tree when minimized or on another Space, and nobody left the
+call because of it. Names from the call are guesses in the file, like a
+model's, so that one misreading does not teach the voice store a name.
+
+**A long transcript is summarized a piece at a time even when it fits.**
+The same call, 55,000 characters inside Gemma's 32k context, given whole:
+a third of the summary was the birthdays of the first ten minutes and the
+half hour somebody presented in was one line. `MeetingSummarizer.wholeLimit`
+(12,000 characters) is the most given in one request; past it the pieces
+are reduced to bullets first — 140 s for that call where one request was
+41. The instructions leave small talk out, hold the headings to eight,
+and say who "Me" is when the invitation does: bullets say "Me will apply
+this", and so did the summary made of them.
+
 **The matcher's thresholds are Biscotti's, not Clio's.** Accept under
 0.50, probable under 0.30, sure under 0.20 with three meetings, two of them
 confirmed, and nobody else near — calibrated by its author on real meetings
@@ -857,6 +919,23 @@ a card nobody asked for, on every wake, for everyone who had already
 granted the calendar for meetings — so `dayViewOnWake` starts false, and
 nothing was carried over from DayView's own preferences
 (`com.bartbak.dayview`).
+
+**A dictation that took two seconds was waiting, not transcribing.**
+Measured on large-v3 turbo (`DictationLatency`): 0.6–0.8 s from the audio
+to the words whether one second was said or six, the same after seven
+minutes idle, 65 ms of it detecting the language; a load is a second when
+the system has the model's compiled form — and a minute the first time a
+process ever loads it. What made "sometimes two seconds" was around that:
+the model was loaded at the first key press after every launch, never
+before; and during a meeting — one ran six hours unnoticed — the words
+waited behind whichever chunk the engine had just begun, up to 25 seconds
+of talk. Now the model is loaded at launch where Settings keeps it
+(`warmSpeechModel`), and no meeting chunk is started from key down until
+the words are pasted (`TranscriptionQueue.dictationInProgress`, driven by
+the dictation's state): one already running finishes while the user is
+still speaking. Every dictation's time is written part by part to Console
+and Settings ▸ Developer (`noteTiming`): mic stop, trim, waited, load,
+transcribe, paste — the next slow one says which.
 
 **One WhisperKit pipeline, two callers.** The engine is an actor, but actors
 re-enter at every `await` and `transcribe` awaits throughout: a dictation
@@ -1007,6 +1086,9 @@ Verified by something repeatable:
   tampered copy is rejected
 - a quarantined download passes Gatekeeper
 - startup latency, measured per phase
+- a dictation's latency on the installed model (`DictationLatency`):
+  0.6–0.8 s, no worse after seven minutes idle; and meeting chunks holding
+  for a dictation, on a scripted engine (`MeetingTests`)
 - freeing a model gives the memory back (`ModelResidency`): large-v3 turbo
   adds 201 MB to the process and 42 MB of that stays behind; Qwen3 4B adds
   1.3 GB and 1 MB stays; a load after a free works, three seconds for turbo
@@ -1077,6 +1159,12 @@ Not verified, and worth knowing:
   The mark for where speech begins moves with the Sensitivity slider
   (seen); the bar lighting grey short of it and in the accent past it has
   not been, for the same reason — `swift run` cannot open a microphone.
+- **a dictation during a real meeting, timed.** The hold is tested on a
+  scripted engine; nobody has dictated into a meeting that is recording
+  and read the timing line. Nor has the model loading at launch been
+  watched — the line's "load 0" on the first dictation after a launch is
+  what would show it. The model is not loaded again after a wake; whether
+  sleep costs the first dictation anything is not known.
 - **paste-back into other apps.** §5.7 asks for Terminal, Safari, Slack and a
   full-screen app. Nobody has done it. It is the highest-consequence untested
   path in the app.
@@ -1103,6 +1191,19 @@ Not verified, and worth knowing:
   after two checks on the microphone; that Zoom or Teams opening it for a
   moment at launch is what the first check lands on is the reason, not
   something watched.
+- **the call's window, at all.** Everything in `CallWindow` is tested on
+  strings other tools report and on made-up looks; the reader has never
+  been pointed at a call. Not known: whether the Zoom installed here says
+  "active speaker" on a tile, with or without `AXEnhancedUserInterface`;
+  what a look costs on a large call (bounded at 2,500 elements and 0.35 s);
+  what the tree is while sharing a screen, in speaker view, or with the
+  window on another Space; whether a browser shows a page's classes with
+  `AXManualAccessibility` alone, whether Meet's and Slack's classes are
+  still the ones written here, and whether 8,000 elements in 0.8 s reaches
+  the tiles of a large Meet call; whether Zoom's display names match the
+  invitation's well enough to find who records when the panel is closed.
+  The Settings toggle has been looked at in the tool, where Clio has no
+  permission; not in the installed app, and not switched.
 - **voices on a real call.** Everything above is synthetic voices, clean
   and far apart (0.85 and more between them). People on one call, on one
   codec, some of them on a speakerphone in one room, are the real test and

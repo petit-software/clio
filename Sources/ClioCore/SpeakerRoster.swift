@@ -35,6 +35,29 @@ public struct SpeakerRoster: Sendable, Equatable {
         self.others = others
     }
 
+    /// Who can be a voice of this meeting: those the call's own window
+    /// showed on it, when it was read — who came, by the names they go by
+    /// there — and otherwise those invited. Someone invited and away is
+    /// then nobody's voice, which the invitation alone could not say.
+    public init(_ record: MeetingRecord) {
+        guard !record.joined.isEmpty else {
+            self.init(attendees: record.attendees)
+            return
+        }
+        self.init(attendees: record.joined)
+        // The window does not always say which of them records; the
+        // invitation may: its name for them is taken out of the others.
+        if me == nil, let invited = SpeakerRoster(attendees: record.attendees).me {
+            let mine = Self.tokens(invited)
+            if let index = others.firstIndex(where: {
+                let theirs = Self.tokens($0)
+                return !theirs.isEmpty && (theirs.isSubset(of: mine) || mine.isSubset(of: theirs))
+            }) {
+                me = others.remove(at: index)
+            }
+        }
+    }
+
     /// Who a name belongs to.
     enum Person: Equatable {
         /// The one recording: never a voice on the other side.
@@ -71,10 +94,13 @@ public struct SpeakerRoster: Sendable, Equatable {
     ///
     /// `guesses` are a model's, by voice; `known` are the names that stand
     /// already — the user's, and those the voices themselves are sure of;
-    /// `voices` is every voice heard. What comes back are guesses only.
+    /// `voices` is every voice heard; `ruledOut` is who each voice cannot
+    /// be, by place in `others` — those it speaks of by name
+    /// (`spokenOf`). What comes back are guesses only.
     ///
     /// - The name of whoever is recording is no voice's.
     /// - A name that could be either of two people invited is nobody's.
+    /// - A voice is nobody it speaks of by name.
     /// - A person is one voice: given to two, the guess is wrong about at
     ///   least one, and both are left out; given a name that stands
     ///   already, it is left out.
@@ -82,10 +108,13 @@ public struct SpeakerRoster: Sendable, Equatable {
     ///   has is one that was only talked about. With more voices than
     ///   that, someone is on the call who was not invited, and a name from
     ///   outside the list is allowed.
+    /// - With no more voices than people invited: a voice that speaks of
+    ///   everyone still free but one is that one.
     /// - With exactly as many voices as people invited, and whoever is
     ///   recording known: one voice left without a name and one person
     ///   left without a voice are each other's.
-    public func settle(_ guesses: [Int: String], known: [Int: String] = [:], voices: [Int]) -> [Int: String] {
+    public func settle(_ guesses: [Int: String], known: [Int: String] = [:], voices: [Int],
+                       ruledOut: [Int: Set<Int>] = [:]) -> [Int: String] {
         let closed = !others.isEmpty && voices.count <= others.count
         var taken = Set<Int>()
         for name in known.values {
@@ -93,20 +122,27 @@ public struct SpeakerRoster: Sendable, Equatable {
         }
         let standing = Set(known.values.map { Self.tokens($0) })
 
+        // What the voices say of others comes first: it is theirs, where a
+        // guess is a model's reading — and Gemma 3 12B, shown a voice that
+        // could only be G, gave G's name to the other one.
+        var result = bySpeech(known: known, voices: voices, ruledOut: ruledOut)
+        for name in result.values {
+            if case .other(let index) = person(named: name) { taken.insert(index) }
+        }
+
         var invited: [Int: [Int]] = [:]      // a place in `others` → the voices guessed to be them
-        var outside: [Int: String] = [:]
-        for (voice, name) in guesses where known[voice] == nil && voices.contains(voice) {
+        for (voice, name) in guesses
+        where known[voice] == nil && result[voice] == nil && voices.contains(voice) {
             switch person(named: name) {
             case .me, .unclear:
                 continue
             case .other(let index):
+                if ruledOut[voice]?.contains(index) == true { continue }
                 if !taken.contains(index) { invited[index, default: []].append(voice) }
             case .nobody:
-                if !closed, !standing.contains(Self.tokens(name)) { outside[voice] = name }
+                if !closed, !standing.contains(Self.tokens(name)) { result[voice] = name }
             }
         }
-
-        var result = outside
         for (index, heard) in invited where heard.count == 1 {
             result[heard[0]] = others[index]
             taken.insert(index)
@@ -117,9 +153,102 @@ public struct SpeakerRoster: Sendable, Equatable {
             let free = others.indices.filter { !taken.contains($0) }
             // Everyone else accounted for: a name that stands for somebody
             // not invited leaves two people free, and nothing follows.
-            if unnamed.count == 1, free.count == 1 { result[unnamed[0]] = others[free[0]] }
+            if unnamed.count == 1, free.count == 1,
+               ruledOut[unnamed[0]]?.contains(free[0]) != true {
+                result[unnamed[0]] = others[free[0]]
+            }
         }
         return result
+    }
+
+    /// The voices placed by what they say alone, with no more voices than
+    /// people invited: one that speaks of everyone still free but one is
+    /// that one. Only on that evidence — a voice that names nobody is not
+    /// placed by counting here; not everyone invited comes. A person two
+    /// voices are each the only one left for is neither's.
+    public func bySpeech(known: [Int: String] = [:], voices: [Int],
+                         ruledOut: [Int: Set<Int>]) -> [Int: String] {
+        guard !others.isEmpty, voices.count <= others.count else { return [:] }
+        var taken = Set<Int>()
+        for name in known.values {
+            if case .other(let index) = person(named: name) { taken.insert(index) }
+        }
+        var placed: [Int: [Int]] = [:]   // a place in `others` → the voices it is the only one left for
+        for voice in voices where known[voice] == nil {
+            guard let out = ruledOut[voice], !out.isEmpty else { continue }
+            let left = others.indices.filter { !taken.contains($0) && !out.contains($0) }
+            if left.count == 1 { placed[left[0], default: []].append(voice) }
+        }
+        var result: [Int: String] = [:]
+        for (index, heard) in placed where heard.count == 1 { result[heard[0]] = others[index] }
+        return result
+    }
+
+    /// Who each voice speaks of by name, by place in `others`: a voice
+    /// that says "Alessandro's family" or "I'll talk with Jessica" is
+    /// neither of them — people say their own name to introduce
+    /// themselves and hardly otherwise. A name is the first word of the
+    /// invitation's, capitalised as a name is, and one two people invited
+    /// share is nobody's. Not counted: a name after "I'm", "I am", "is"
+    /// or "it's" ("this is Karen", "my name is Karen"), which may be the
+    /// voice's own; and anything in quotation marks, which is somebody
+    /// else speaking — on the call this was written for, G told how a
+    /// neighbour would knock and ask "Hey, G, are you okay?", and was
+    /// ruled out as G for it.
+    public func spokenOf(by lines: [(voice: Int, text: String)]) -> [Int: Set<Int>] {
+        var called: [String: Int] = [:]
+        var shared = Set<String>()
+        for (index, name) in others.enumerated() {
+            guard let first = name.split(whereSeparator: { !$0.isLetter && !$0.isNumber }).first,
+                  let word = Self.tokens(String(first)).first else { continue }
+            if called[word] != nil { shared.insert(word) }
+            called[word] = index
+        }
+        for word in shared { called[word] = nil }
+        guard !called.isEmpty else { return [:] }
+
+        let introducing: Set<String> = ["m", "am", "is", "s"]
+        var spoken: [Int: Set<Int>] = [:]
+        for line in lines {
+            // "I'm" is "I" and "m", "Ana's" is "Ana" and "s": apostrophes
+            // part words here, which is what the test above leans on.
+            let words = Self.unquoted(line.text).split(whereSeparator: { !$0.isLetter && !$0.isNumber })
+            for (place, word) in words.enumerated() {
+                guard word.first?.isUppercase == true,
+                      let folded = Self.tokens(String(word)).first,
+                      let index = called[folded] else { continue }
+                if place > 0, introducing.contains(words[place - 1].lowercased()) { continue }
+                spoken[line.voice, default: []].insert(index)
+            }
+        }
+        return spoken
+    }
+
+    /// The first word people are called by, folded, for each of `others`
+    /// and for whoever records: what to look for in a transcript.
+    var calledNames: Set<String> {
+        var names = Set<String>()
+        for name in others + (me.map { [$0] } ?? []) {
+            if let first = name.split(whereSeparator: { !$0.isLetter && !$0.isNumber }).first,
+               let word = Self.tokens(String(first)).first { names.insert(word) }
+        }
+        return names
+    }
+
+    /// A line without what it quotes: "…" and “…” taken out. A quotation
+    /// mark left open quotes to the end of the line.
+    static func unquoted(_ text: String) -> String {
+        var kept = ""
+        var quoting = false
+        for character in text {
+            switch character {
+            case "\"": quoting.toggle()
+            case "“": quoting = true
+            case "”": quoting = false
+            default: if !quoting { kept.append(character) }
+            }
+        }
+        return kept
     }
 
     /// A name as the words it is made of, for comparing: lowercased,

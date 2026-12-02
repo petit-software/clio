@@ -493,8 +493,8 @@ private struct GeneralTab: View {
                 Text("Permissions")
             } footer: {
                 Text("Clio needs the microphone to hear you, and Accessibility "
-                     + "to see its shortcut and paste into the app you are "
-                     + "typing in.")
+                     + "to see its shortcut, paste into the app you are typing "
+                     + "in, and read the names in a call's window.")
                     .font(.callout)
                     .foregroundStyle(.secondary)
             }
@@ -1531,6 +1531,19 @@ private struct MeetingsTab: View {
                 Toggle("Offer to take notes when a call starts", isOn: Binding(
                     get: { settings.meetingDetection },
                     set: { coordinator.settingsStore.settings.meetingDetection = $0 }))
+                Toggle("Read names from the call window", isOn: Binding(
+                    get: { settings.readsCallWindow },
+                    set: { coordinator.settingsStore.settings.readsCallWindow = $0 }))
+                Text(coordinator.permissions.accessibility == .granted
+                     ? "In a Zoom call, a Google Meet call in a browser or a Slack huddle, who "
+                        + "is on it and who is speaking are read from the call's window, so the "
+                        + "transcript says who spoke. Only the names it shows are read, on this "
+                        + "Mac; nothing on screen is recorded."
+                     : "Needs the Accessibility permission, in Settings ▸ General. Who is on a "
+                        + "call and who is speaking are read from the call's window: Zoom, "
+                        + "Google Meet in a browser, a Slack huddle.")
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
             } footer: {
                 Text("Each meeting is one Markdown file: your notes, the summary and "
                      + "the transcript. Your side is marked Me; the call is Others.")
@@ -1872,10 +1885,39 @@ private struct DeveloperSection: View {
                     Button("Call Ended") { coordinator.previewOffer(.countdown) }
                 }
             }
+            // Not a popup: what a call's window says for a minute, to a
+            // file — how the names read from a call are checked.
+            LabeledContent("Call window") {
+                HStack(spacing: 8) {
+                    Button("Zoom") { coordinator.dumpCallWindow(.zoom) }
+                    Button("Google Meet") { coordinator.dumpCallWindow(.meet) }
+                    Button("Slack") { coordinator.dumpCallWindow(.slack) }
+                }
+            }
+            // Not a popup either: where the last dictations' time went.
+            if !coordinator.dictationTimings.isEmpty {
+                VStack(alignment: .leading, spacing: 3) {
+                    Text("Dictation timing")
+                    ForEach(Array(coordinator.dictationTimings.enumerated()), id: \.offset) { _, line in
+                        Text(line)
+                            .font(.system(size: 10.5, design: .monospaced))
+                            .foregroundStyle(.secondary)
+                            .textSelection(.enabled)
+                    }
+                }
+            }
+            if let status = coordinator.callDumpStatus {
+                Text(status)
+                    .font(.system(size: 11, design: .monospaced))
+                    .foregroundStyle(.secondary)
+                    .textSelection(.enabled)
+            }
         } header: {
             Text("Previews")
         } footer: {
-            Text("Shows each popup as it really appears, with nothing behind it: no call, "
+            Text("Call window reads a call that is on for a minute and shows the file it "
+                 + "wrote: who its window said was there and speaking. "
+                 + "The rest shows each popup as it really appears, with nothing behind it: no call, "
                  + "nothing recorded, and buttons that only close it. The onboarding card is "
                  + "the real one — its buttons do ask for permissions. This pane is in "
                  + "builds made with build-app.sh and not in releases.")

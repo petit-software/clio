@@ -1369,7 +1369,7 @@ struct MeetingDocumentView: View {
         .toolbar {
             TitleItem {
                 DocumentTitle(title: binding(\.title), subtitle: Self.when(record),
-                              attendees: record.attendees,
+                              attendees: record.attendees, joined: record.joined,
                               maxWidth: titleWidth(docked: docked))
             }
             // With the chat docked the toolbar's trailing edge is over the

@@ -71,7 +71,8 @@ struct MeetingView: View {
             TitleItem {
                 DocumentTitle(title: $title,
                               subtitle: meeting.record.startDate.formatted(date: .complete, time: .shortened),
-                              attendees: meeting.record.attendees)
+                              attendees: meeting.record.attendees,
+                              joined: meeting.record.joined)
             }
             SearchToolbarItem()
         }

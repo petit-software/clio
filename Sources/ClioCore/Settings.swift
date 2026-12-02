@@ -105,6 +105,9 @@ public struct Settings: Codable, Equatable, Sendable {
     public var mcpPort: Int = Int(MCPServer.defaultPort)
     /// Offer to take notes when a call starts during a calendar event.
     public var meetingDetection: Bool = true
+    /// Read who is on a call, and who is speaking, from the call app's own
+    /// window, for the names in the transcript. Zoom's desktop app.
+    public var readsCallWindow: Bool = true
 
     // Day View — the card with the day's events: see DayView.swift.
     /// How long the card stays up, in seconds. Zero: until it is closed.
@@ -217,6 +220,7 @@ public struct Settings: Codable, Equatable, Sendable {
         mcpPort = read(.mcpPort, defaults.mcpPort)
         summaryModelID = readOptional(.summaryModelID, String.self)
         meetingDetection = read(.meetingDetection, defaults.meetingDetection)
+        readsCallWindow = read(.readsCallWindow, defaults.readsCallWindow)
 
         dayViewSeconds = read(.dayViewSeconds, defaults.dayViewSeconds)
         dayViewPosition = read(.dayViewPosition, defaults.dayViewPosition)

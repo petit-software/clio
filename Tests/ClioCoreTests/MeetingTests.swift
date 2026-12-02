@@ -143,6 +143,39 @@ struct TranscriptionQueueTests {
         #expect(await engine.order == ["m1", "d", "m2", "m3"])
         #expect(await engine.overlapped == false)
     }
+
+    @Test("While a dictation is in progress no meeting chunk is started, so its words wait behind none; the chunks go on when it ends")
+    func meetingsHoldForADictation() async throws {
+        let engine = OrderEngine()
+        let queue = TranscriptionQueue(engine)
+        func job(_ name: String, _ priority: TranscriptionPriority) -> Task<Void, Never> {
+            Task {
+                _ = try? await queue.transcribe(samples: [0],
+                                                options: TranscribeOptions(initialPrompt: name),
+                                                priority: priority)
+            }
+        }
+        // The key goes down with the engine idle: chunks cut while the
+        // words are spoken wait, though nothing is running.
+        await queue.dictationInProgress(true, stamp: 1)
+        let m1 = job("m1", .meeting), m2 = job("m2", .meeting)
+        try await Task.sleep(for: .milliseconds(80))
+        #expect(await engine.order.isEmpty)
+        // The key is let go: the dictation runs at once.
+        let d = job("d", .dictation)
+        await d.value
+        #expect(await engine.order == ["d"])
+        try await Task.sleep(for: .milliseconds(60))
+        #expect(await engine.order == ["d"])
+        // Pasted: the chunks go on. A call that lands late, from before,
+        // changes nothing.
+        await queue.dictationInProgress(false, stamp: 2)
+        await queue.dictationInProgress(true, stamp: 1)
+        for task in [m1, m2] { await task.value }
+        let order = await engine.order
+        #expect(order.sorted() == ["d", "m1", "m2"] && order.first == "d")
+        #expect(await engine.overlapped == false)
+    }
 }
 
 // MARK: - The record
@@ -781,6 +814,91 @@ struct MeetingSessionTests {
             await meeting.stop(summarizing: summarizing)
             #expect(meeting.record.summary == (summarizing ? "### Lines\n- 1" : nil))
         }
+    }
+
+    @Test("What the call's window showed names the voices first, and is who came: the namer is given them as settled and cannot undo them")
+    func voicesFromTheCall() async throws {
+        final class TwoVoices: SpeakerDiarizing, @unchecked Sendable {
+            func diarize(recording file: URL) async throws -> Diarization {
+                Diarization(spans: [SpeakerSpan(speaker: 1, start: 0, end: 20),
+                                    SpeakerSpan(speaker: 2, start: 20, end: 60)],
+                            voiceprints: [1: [1, 0], 2: [0, 1]], space: "test")
+            }
+        }
+        let folder = tempFolder()
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let mic = FakeSource(), system = FakeSource(), clock = TestClock()
+        let meeting = session(mic: mic, system: system, clock: clock, folder: folder)
+        meeting.diarizer = TwoVoices()
+        meeting.callObservation = {
+            CallObservation(
+                joined: [MeetingAttendee(name: "Bart Bak", isMe: true), MeetingAttendee(name: "G"),
+                         MeetingAttendee(name: "Alessandro Rossi")],
+                spoke: [.init(name: "G", start: 0, end: 20),
+                        .init(name: "Alessandro Rossi", start: 20, end: 60)])
+        }
+        // Named as the lines arrive too, on numbers of the call's own —
+        // the wrong way round, to show the diarizer's numbering wins.
+        meeting.callSoFar = {
+            CallObservation(spoke: [.init(name: "Alessandro Rossi", start: 0, end: 20),
+                                    .init(name: "G", start: 20, end: 60)])
+        }
+        meeting.nameVoices = { record, _ in
+            // Settled, as far as the namer can tell.
+            #expect(record.voices[1] == MeetingVoice(name: "G", confirmed: true))
+            #expect(record.voices[2] == MeetingVoice(name: "Alessandro Rossi", confirmed: true))
+            return [1: "Jessica Thornhill"]
+        }
+        await meeting.start()
+        clock.advance(8)
+        system.push(tone(8) + silence(3), clock: clock)
+        clock.advance(5)
+        system.push(tone(8) + silence(1), clock: clock)
+        await meeting.stop()
+
+        let record = meeting.record
+        #expect(record.lines.map(record.label(for:)) == ["G", "Alessandro Rossi"])
+        // Guesses in the file, like any name the user has not confirmed.
+        #expect(record.voices[1] == MeetingVoice(name: "G", confirmed: false))
+        #expect(record.joined.map(\.name) == ["Bart Bak", "G", "Alessandro Rossi"])
+        let saved = try String(contentsOf: try #require(meeting.fileURL), encoding: .utf8)
+        #expect(saved.contains("joined: Bart Bak (me); G; Alessandro Rossi\n"))
+        #expect(saved.contains("speaker-1-guess: G\n"))
+    }
+
+    @Test("A line of the call is headed with who the call marked as speaking as it arrives — and with no diarizer, that is how it stays")
+    func namesAsLinesArrive() async throws {
+        let folder = tempFolder()
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let mic = FakeSource(), system = FakeSource(), clock = TestClock()
+        let meeting = session(mic: mic, system: system, clock: clock, folder: folder)
+        let seen = CallObservation(
+            joined: [MeetingAttendee(name: "Bart Bak", isMe: true), MeetingAttendee(name: "G"),
+                     MeetingAttendee(name: "Alessandro Rossi")],
+            // Nobody is marked through the third stretch of talk.
+            spoke: [.init(name: "G", start: 0, end: 12),
+                    .init(name: "Alessandro Rossi", start: 12, end: 24)])
+        meeting.callSoFar = { seen }
+        meeting.callObservation = { seen }
+        await meeting.start()
+        clock.advance(2)
+        system.push(tone(6) + silence(4), clock: clock)          // 2…8: G
+        system.push(tone(6) + silence(4), clock: clock)          // 12…18: Alessandro
+        clock.advance(10)
+        system.push(tone(4) + silence(2), clock: clock)          // past 30: nobody marked
+        await meeting.stop()
+
+        let record = meeting.record
+        #expect(record.lines.map(record.label(for:)) == ["G", "Alessandro Rossi", "Others"])
+        #expect(record.voices[1] == MeetingVoice(name: "G", confirmed: false))
+        #expect(record.joined.count == 3)
+        let saved = try String(contentsOf: try #require(meeting.fileURL), encoding: .utf8)
+        #expect(saved.contains("speaker-2-guess: Alessandro Rossi\n"))
+
+        #expect(seen.speaker(from: 2, to: 8) == "G")
+        // Half one, half the other: neither.
+        #expect(seen.speaker(from: 8, to: 16) == nil)
+        #expect(seen.speaker(from: 40, to: 44) == nil)
     }
 
     @Test("With a diarizer, the call is recorded on the meeting's clock, its lines put on voices and named, and the recording deleted")

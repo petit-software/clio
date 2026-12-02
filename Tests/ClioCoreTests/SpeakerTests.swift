@@ -248,6 +248,213 @@ struct SpeakerTests {
         #expect(SpeakerRoster().settle([1: "Ana", 2: "Tom"], voices: [1, 2]) == [1: "Ana", 2: "Tom"])
     }
 
+    /// The call this was written for: four invited and not declined, one
+    /// of them recording, one of them away. The first voice was named
+    /// Alessandro — a name it says — and the second Jessica, who was not
+    /// there.
+    private var pinUp: [MeetingAttendee] {
+        [MeetingAttendee(name: "bart@example.com", email: "bart@example.com", isMe: true),
+         MeetingAttendee(name: "Jessica Thornhill", email: "jessica@example.com"),
+         MeetingAttendee(name: "g@example.com", email: "g@example.com"),
+         MeetingAttendee(name: "alessandro@example.com", email: "alessandro@example.com"),
+         MeetingAttendee(name: "Tom Berg", declined: true)]
+    }
+
+    @Test("A voice is nobody it speaks of by name — but may be whom it introduces itself as, or is called in something it quotes")
+    func spokenOf() {
+        let roster = SpeakerRoster(attendees: pinUp)
+        #expect(roster.others == ["Jessica Thornhill", "G", "Alessandro"])
+        let spoken = roster.spokenOf(by: [
+            (1, "We were just sharing that Alessandro's family and part of my family are December babies."),
+            (1, "Your neighbor was gonna knock on your door and be like, \"Hey, G, are you okay?\""),
+            (1, "I'll talk with Jessica when she gets back."),
+            (2, "Thank you for the suggestion, Bart."),
+            (2, "Hi, this is Alessandro. I'm Alessandro."),
+            // Not a name: no capital.
+            (2, "a g and a jessica"),
+        ])
+        #expect(spoken == [1: [0, 2]])
+        #expect(SpeakerRoster.unquoted("say “Hey, G” and \"G\" then G") == "say  and  then G")
+        // A first name two people share is no evidence about either.
+        let twoAnas = SpeakerRoster(me: "Bo", others: ["Ana Ruiz", "Ana Lee", "Tom"])
+        #expect(twoAnas.spokenOf(by: [(1, "Ask Ana and Tom.")]) == [1: [2]])
+
+        // The one left is who the voice is, whatever a model said; and
+        // its name is then nobody else's.
+        #expect(roster.bySpeech(voices: [1, 2], ruledOut: spoken) == [1: "G"])
+        #expect(roster.settle([1: "Alessandro", 2: "Jessica Thornhill"], voices: [1, 2], ruledOut: spoken)
+                == [1: "G", 2: "Jessica Thornhill"])
+        #expect(roster.settle([2: "G"], voices: [1, 2], ruledOut: spoken) == [1: "G"])
+        // A guess of someone the voice speaks of is dropped, with nothing
+        // else to go on.
+        #expect(roster.settle([1: "Alessandro"], voices: [1, 2], ruledOut: [1: [2]]).isEmpty)
+        // More voices than people invited: somebody uninvited may be the
+        // one, and nothing is placed.
+        let two = SpeakerRoster(me: "Bo", others: ["Ana", "Tom"])
+        #expect(two.bySpeech(voices: [1, 2, 3], ruledOut: [1: [0]]).isEmpty)
+        // Two voices each left with the same one person: neither.
+        #expect(two.bySpeech(voices: [1, 2], ruledOut: [1: [0], 2: [0]]).isEmpty)
+        // What a voice says goes before a guess: the second speaks of
+        // Tom, so is Ana, whatever was guessed of the first — who is then
+        // the one left.
+        #expect(two.settle([1: "Ana"], voices: [1, 2], ruledOut: [2: [1]]) == [1: "Tom", 2: "Ana"])
+        // The last person is not the last voice's when it speaks of them.
+        #expect(two.settle([1: "Ana"], voices: [1, 2], ruledOut: [2: [0, 1]]) == [1: "Ana"])
+    }
+
+    @Test("A voice placed by what it says stands under its name in what the model reads, and a long transcript is its start and where names are said")
+    func namesAfterSpeech() async {
+        final class Model: SummaryLanguageModel, @unchecked Sendable {
+            let pieceLimit = 60_000
+            var prompt = ""
+            func respond(instructions: String, prompt: String) async throws -> String {
+                self.prompt = prompt
+                return "1 | Alessandro\n2 | Alessandro"
+            }
+        }
+        var record = MeetingRecord(title: "Pin-Up")
+        record.attendees = pinUp
+        record.add(line(.others, 10, 14, "Now Bart's gonna come in.", voice: 1))
+        record.add(line(.me, 20, 22, "Hello, hello."))
+        record.add(line(.others, 30, 34, "Alessandro's family and part of my family are December babies.", voice: 1))
+        var at = 100.0
+        for _ in 0..<120 {
+            record.add(line(.me, at, at + 5, "Something about the design that names nobody at all, at some length."))
+            at += 20
+        }
+        record.add(line(.me, at, at + 4, "Please Alessandro, the mic is yours."))
+        record.add(line(.others, at + 20, at + 24, "All right. So the project is merge chats.", voice: 2))
+        record.add(line(.others, at + 40, at + 44, "I'll talk with Jessica when she gets back.", voice: 1))
+        #expect(record.transcriptText.count > SpeakerNamer.wholeLimit)
+
+        let model = Model()
+        #expect(await SpeakerNamer.names(for: record, with: model) == [1: "G", 2: "Alessandro"])
+        // Asked about the second voice only, the first under its name.
+        #expect(model.prompt.contains("G: Alessandro's family"))
+        #expect(!model.prompt.contains("Speaker 1"))
+        #expect(model.prompt.contains("Me: Please Alessandro, the mic is yours.\n"))
+        #expect(model.prompt.contains("Speaker 2: All right."))
+        #expect(model.prompt.contains("[…]"))
+        #expect(model.prompt.count < 6_000)
+
+        // Shown as it is asked before anything is placed: what each says.
+        let before = SpeakerNamer.prompt(for: record, limit: 60_000)
+        #expect(before.contains("Names each speaker says:\nSpeaker 1 says the name of Jessica Thornhill, Alessandro: so is not any of them."))
+
+        #expect(SpeakerNamer.cut("one\ntwo\nthree\nfour\nfive\nsix", to: 16) == "one\ntwo\n[…]\nsix")
+        #expect(SpeakerNamer.clipped(String(repeating: "word ", count: 40) + "then Alessandro spoke",
+                                     to: 40, around: ["alessandro"]).contains("Alessandro"))
+    }
+
+    // MARK: The call's window
+
+    @Test("Zoom's tiles and panel rows are read for a name, who is muted, who records and who speaks — and its buttons for nothing")
+    func zoomWindowText() {
+        let talking = ZoomWindowText.tile("Gui Lima, Computer audio unmuted, Video on, active speaker")
+        #expect(talking?.name == "Gui Lima" && talking?.muted == false && talking?.speaking == true)
+        let quiet = ZoomWindowText.tile("Ruiz, Ana, Computer audio muted, Video off")
+        #expect(quiet?.name == "Ruiz, Ana" && quiet?.muted == true && quiet?.speaking == false)
+        #expect(ZoomWindowText.tile("Mute, active speaker") == nil)
+        #expect(ZoomWindowText.tile("Participants") == nil)
+        #expect(ZoomWindowText.tile("Computer audio muted") == nil)
+
+        #expect(ZoomWindowText.row("Alice Smith (Host, me)")?.name == "Alice Smith")
+        #expect(ZoomWindowText.row("Alice Smith (Host, me)")?.isMe == true)
+        #expect(ZoomWindowText.row("Bob External (Guest)")?.isMe == false)
+        #expect(ZoomWindowText.row("Dr. Smith (PhD)")?.name == "Dr. Smith (PhD)")
+        #expect(ZoomWindowText.row("Alice (Co-host) (Speaking)")?.name == "Alice")
+        #expect(ZoomWindowText.row("Reply to Alice") == nil)
+
+        let scan = ZoomWindowText.scan([
+            CallWindowNode(role: "AXButton", title: "Mute"),
+            CallWindowNode(role: "AXTabGroup", description: "G, Computer audio unmuted, Video on, active speaker"),
+            CallWindowNode(role: "AXTabGroup", description: "Alessandro Rossi, Computer audio muted, Video on"),
+            CallWindowNode(role: "AXStaticText", value: "Bart Bak (Host, me)", inOutline: true),
+            CallWindowNode(role: "AXStaticText", value: "Alessandro Rossi", inOutline: true),
+            // Static text that is not in the panel is not a participant.
+            CallWindowNode(role: "AXStaticText", value: "Design Review"),
+        ])
+        #expect(scan.participants.map(\.name) == ["G", "Alessandro Rossi", "Bart Bak"])
+        #expect(scan.participants.map(\.isMe) == [false, false, true])
+        #expect(scan.speaking == ["G"])
+    }
+
+    @Test("A call that is a web page is read by its classes: a tile is a participant, named by the text at its corner, and speaking when the mark is in it")
+    func webCallText() {
+        let meet = WebCallText.Selectors(speaking: ["kssMZb"], tile: ["oZRSLe"])
+        func text(_ value: String, _ x: Double, _ y: Double) -> CallWindowNode {
+            CallWindowNode(role: "AXStaticText", value: value, frame: [x, y, 80, 16])
+        }
+        let page = [
+            CallWindowNode(role: "AXGroup", classes: ["oZRSLe", "x1"], frame: [0, 0, 400, 300]),
+            CallWindowNode(role: "AXGroup", classes: ["oZRSLe"], frame: [400, 0, 400, 300]),
+            // The mark is on the second tile.
+            CallWindowNode(role: "AXGroup", classes: ["abc", "kssMZb"], frame: [410, 10, 380, 280]),
+            text("G", 10, 280), text("Alessandro Rossi (You)", 410, 280),
+            // In a tile, further from its corner than the name; and
+            // outside every tile.
+            text("Reframe", 300, 10), text("Turn on captions", 100, 500),
+            text("Thanks everyone, see you on Thursday.", 100, 540),
+        ]
+        let scan = WebCallText.scan(page, meet)
+        #expect(scan.participants.map(\.name) == ["G", "Alessandro Rossi"])
+        #expect(scan.speaking == ["Alessandro Rossi"])
+        // The tile class has changed under us: the mark still finds the
+        // name at its corner, and nobody else is known.
+        let rotted = WebCallText.scan(page, .init(speaking: ["kssMZb"], tile: ["gone"]))
+        #expect(rotted.participants.map(\.name) == ["Alessandro Rossi"])
+        #expect(rotted.speaking == ["Alessandro Rossi"])
+        // No classes that mean anything: nothing, and the meeting is named as before.
+        #expect(WebCallText.scan(page, .init(speaking: ["a"], tile: ["b"])).isEmpty)
+        #expect(WebCallText.name("Present now") == nil && WebCallText.name("12:30") == nil)
+        #expect(CallSource.slack.selectors.tile == ["p-huddle_peer_tile"])
+    }
+
+    @Test("Looks at a call become who was on it and when each spoke; a voice the call marks through its lines is that person, and whoever records never is")
+    func callObservation() {
+        var log = CallLog(hold: 0.6, me: ["Bart"])
+        func look(_ time: Double, speaking: [String]) {
+            log.add(CallScan(participants: ["Bart Bak", "G", "Alessandro Rossi"].map { .init(name: $0) },
+                             speaking: speaking), at: time)
+        }
+        // The window put away: nothing is learned, and nobody leaves.
+        log.add(CallScan(), at: 0)
+        for tick in stride(from: 10.0, to: 20, by: 0.4) { look(tick, speaking: ["G"]) }
+        for tick in stride(from: 20.0, to: 30, by: 0.4) { look(tick, speaking: ["Bart Bak"]) }
+        for tick in stride(from: 30.0, to: 42, by: 0.4) { look(tick, speaking: ["Alessandro Rossi"]) }
+        for tick in stride(from: 42.0, to: 45, by: 0.4) { look(tick, speaking: ["G"]) }
+        let seen = log.observation
+        #expect(seen.joined.map(\.name) == ["Bart Bak", "G", "Alessandro Rossi"])
+        #expect(seen.joined.map(\.isMe) == [true, false, false])
+        // One span a turn, not one a look.
+        #expect(seen.spoke.map(\.name) == ["G", "Bart Bak", "Alessandro Rossi", "G"])
+        #expect(abs(seen.spoke[0].start - 10) < 0.01 && abs(seen.spoke[0].end - 20.2) < 0.01)
+
+        let lines = [line(.others, 10.5, 19.5, voice: 1), line(.me, 20, 29),
+                     line(.others, 30.5, 41, voice: 2), line(.others, 42.2, 44.5, voice: 1),
+                     // A voice heard for two seconds is too little to name.
+                     line(.others, 44.6, 46, voice: 3)]
+        #expect(seen.names(for: lines) == [1: "G", 2: "Alessandro Rossi"])
+        // Whoever records lit their own tile while the echo of them was
+        // transcribed as the call: not a name for that voice.
+        #expect(seen.names(for: [line(.others, 20, 29, voice: 4)]).isEmpty)
+        // A voice two people share evenly is nobody's.
+        #expect(seen.names(for: [line(.others, 12, 20, voice: 5), line(.others, 30, 38, voice: 5)]).isEmpty)
+
+        // Who came is who a voice can be, and survives the file.
+        var record = MeetingRecord(title: "Pin-Up")
+        record.attendees = pinUp
+        #expect(SpeakerRoster(record).others == ["Jessica Thornhill", "G", "Alessandro"])
+        record.joined = seen.joined
+        #expect(SpeakerRoster(record).me == "Bart Bak")
+        #expect(SpeakerRoster(record).others == ["G", "Alessandro Rossi"])
+        let read = MeetingMarkdown.parse(MeetingMarkdown.render(record))
+        #expect(read?.joined == seen.joined)
+        // A window that never said who records: the invitation does.
+        record.joined = [MeetingAttendee(name: "Bart Bak"), MeetingAttendee(name: "G")]
+        #expect(SpeakerRoster(record).me == "Bart Bak" && SpeakerRoster(record).others == ["G"])
+    }
+
     @Test("The namer says who Me is, and what it answers is settled against the invitation")
     func namesWithinTheInvitation() async {
         final class Model: SummaryLanguageModel, @unchecked Sendable {

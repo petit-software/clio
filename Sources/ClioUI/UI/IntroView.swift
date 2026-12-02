@@ -392,7 +392,8 @@ private struct SetupStep: View {
                 .fixedSize(horizontal: false, vertical: true)
         } else {
             Text("The microphone lets Clio hear you, and Accessibility lets it "
-                 + "paste the words where you are typing. The speech model "
+                 + "paste the words where you are typing and read who is "
+                 + "speaking in a call's window. The speech model "
                  + "turns your voice into text on this Mac, so nothing you say "
                  + "leaves it.")
                 .font(.system(size: 13))

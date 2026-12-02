@@ -1,3 +1,4 @@
+import AppKit
 import Foundation
 import ClioCore
 
@@ -73,5 +74,27 @@ extension AppCoordinator {
     /// A dictation that went wrong.
     public func previewDictationError() {
         previewPill([(.recording, 1.5), (.transcribing, 1.2), (.failed("The model is not loaded"), 2.5)])
+    }
+}
+
+/// Settings ▸ Developer ▸ Call window.
+extension AppCoordinator {
+    /// A minute of what a call's window says, written to a file and shown
+    /// in the Finder: every element whose text changed, second by second
+    /// (`CallWindowProbe`). For while a call is on; says so when none is.
+    public func dumpCallWindow(_ source: CallSource, seconds: Int = 60) {
+        guard callDumpStatus?.hasPrefix("Reading") != true else { return }
+        callDumpStatus = "Reading \(source.rawValue.capitalized) for \(seconds) s…"
+        let file = FileManager.default.temporaryDirectory
+            .appendingPathComponent("clio-call-\(source.rawValue).txt")
+        Task.detached(priority: .userInitiated) {
+            let report = CallWindowProbe.run(seconds: seconds, source: source, to: file)
+            await MainActor.run { [weak self] in
+                self?.callDumpStatus = report
+                if !report.contains("FAILED") {
+                    NSWorkspace.shared.activateFileViewerSelecting([file])
+                }
+            }
+        }
     }
 }

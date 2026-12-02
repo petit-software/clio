@@ -101,6 +101,7 @@ struct SettingsOption: Identifiable, Equatable {
             ("Save notes to", "folder location markdown documents"),
             ("Keep meeting audio", "recording m4a delete days"),
             ("Offer to take notes when a call starts", "detect zoom teams card"),
+            ("Read names from the call window", "zoom google meet slack huddle browser speakers participants who spoke accessibility"),
             ("Write a summary when the meeting ends", "summarize automatically"),
             ("Instructions for the summary", "prompt edit"),
             ("Font", "summary serif timeless new york san francisco typeface"),
@@ -130,5 +131,6 @@ struct SettingsOption: Identifiable, Equatable {
             ("Onboarding", "welcome setup intro preview"),
             ("Dictation pill", "preview nothing heard error"),
             ("Meeting cards", "preview call detected starting ended"),
+            ("Call window", "dump zoom meet slack accessibility names speaking"),
         ])
 }

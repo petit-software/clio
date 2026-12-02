@@ -131,6 +131,20 @@ public final class MeetingSession {
     /// voices themselves, and from what was said. What it returns are
     /// guesses, by voice.
     public var nameVoices: ((MeetingRecord, IdentifiedVoices) async -> [Int: String])?
+    /// What the call app's own window showed of the call — who was on it,
+    /// who was marked as speaking when — asked for once, as the meeting
+    /// stops. Nil when nothing reads it.
+    public var callObservation: (@MainActor () -> CallObservation?)?
+    /// What it answered, kept for naming the voices.
+    private var observed: CallObservation?
+    /// What the call's window has shown so far, asked for as each line of
+    /// the call arrives, so the line can be headed with who the call
+    /// marked as speaking through it. Nil when nothing reads it.
+    public var callSoFar: (@MainActor () -> CallObservation?)?
+    /// The voices given out while the meeting runs, by the name the call
+    /// had for each: numbers that mean nothing to the diarizer, which
+    /// numbers the voices again when the meeting stops.
+    private var liveVoices: [String: Int] = [:]
     /// Run once the voices have what names they are going to get: where
     /// they are kept for the meetings to come.
     public var voicesIdentified: ((MeetingRecord, IdentifiedVoices) async -> Void)?
@@ -322,6 +336,10 @@ public final class MeetingSession {
         transcribe(micFeed.finish(), from: .me)
         transcribe(systemFeed.finish(), from: .others)
         record.endDate = now()
+        // Who the call's window showed on the call: in the file whether or
+        // not the voices are told apart.
+        observed = callObservation?()
+        if let observed, !observed.joined.isEmpty { record.joined = observed.joined }
         save()
 
         // New ones are not started now that both feeds are finished.
@@ -360,8 +378,11 @@ public final class MeetingSession {
               var diarization = try? await diarizer.diarize(recording: recording.url) else { return }
         // More voices than people invited: a few words of someone's the
         // model set apart are given back to them.
-        let invited = SpeakerRoster(attendees: record.attendees).others.count
+        let invited = SpeakerRoster(record).others.count
         if invited > 0 { diarization = diarization.folded(to: invited) }
+        // The names given while the meeting ran were on numbers of their
+        // own; the diarizer's voices are numbered afresh.
+        let typed = takeBackLiveVoices()
         // A line two people spoke in becomes a line each, before either
         // is given a voice.
         record.lines = SpeakerAssignment.split(lines: record.lines, diarization: diarization)
@@ -378,8 +399,25 @@ public final class MeetingSession {
             samples[voice] = VoiceSample(vector: vector, seconds: speaking[speaker] ?? 0)
         }
         let voices = IdentifiedVoices(samples: samples, space: diarization.space)
+        // The call's own word for who spoke comes first: a voice whose
+        // lines one person was marked as speaking through is theirs. Still
+        // a guess in the file — but one the rules and the model after it
+        // read as settled, and do not undo.
+        let seen = observed?.names(for: record.lines) ?? [:]
+        for (voice, name) in seen {
+            // What the user called them while the meeting ran, if anything.
+            let key = SpeakerRoster.tokens(name).sorted().joined(separator: " ")
+            if let theirs = typed[key] {
+                record.name(voice: voice, as: theirs, confirmed: true)
+            } else {
+                record.name(voice: voice, as: name, confirmed: false)
+            }
+        }
+        if !seen.isEmpty { save() }
         if let nameVoices {
-            for (voice, name) in await nameVoices(record, voices) {
+            var settled = record
+            for (voice, name) in seen { settled.name(voice: voice, as: name, confirmed: true) }
+            for (voice, name) in await nameVoices(settled, voices) where seen[voice] == nil {
                 record.name(voice: voice, as: name, confirmed: false)
             }
             save()
@@ -528,12 +566,52 @@ public final class MeetingSession {
                     return text.isEmpty ? nil : MeetingLine.Piece(
                         start: chunk.start + segment.start, end: chunk.start + segment.end, text: text)
                 }
-                self.record.add(MeetingLine(speaker: speaker, start: chunk.start,
-                                            end: chunk.end, text: cleaned,
-                                            pieces: pieces.count > 1 ? pieces : nil))
+                var line = MeetingLine(speaker: speaker, start: chunk.start,
+                                       end: chunk.end, text: cleaned,
+                                       pieces: pieces.count > 1 ? pieces : nil)
+                if speaker == .others { self.nameAsItArrives(&line) }
+                self.record.add(line)
                 self.save()
             }
         }
+    }
+
+    /// A line of the call, headed with who the call's window marked as
+    /// speaking through it — as it arrives, not when the meeting stops.
+    /// Each name the call has is a voice, numbered as it first speaks; a
+    /// line nobody was marked through is "Others", as it was. A guess,
+    /// like every name the user has not given.
+    private func nameAsItArrives(_ line: inout MeetingLine) {
+        guard let name = callSoFar?()?.speaker(from: line.start, to: line.end) else { return }
+        let key = SpeakerRoster.tokens(name).sorted().joined(separator: " ")
+        let voice: Int
+        if let known = liveVoices[key] {
+            voice = known
+        } else {
+            voice = (liveVoices.values.max() ?? 0) + 1
+            liveVoices[key] = voice
+            record.name(voice: voice, as: name, confirmed: false)
+        }
+        line.voice = voice
+    }
+
+    /// The live numbers taken back before the diarizer gives its own: a
+    /// line's voice, and each name that went with a number. A name the
+    /// user typed over one of them meanwhile is kept, by the name the call
+    /// had — and comes back on whichever voice the call's timeline then
+    /// gives that name.
+    private func takeBackLiveVoices() -> [String: String] {
+        guard !liveVoices.isEmpty else { return [:] }
+        var typed: [String: String] = [:]
+        for (key, voice) in liveVoices {
+            if let named = record.voices[voice], named.confirmed { typed[key] = named.name }
+            record.name(voice: voice, as: "", confirmed: true)
+        }
+        for index in record.lines.indices where record.lines[index].speaker == .others {
+            record.lines[index].voice = nil
+        }
+        liveVoices = [:]
+        return typed
     }
 
     /// What Whisper says about silence and music, which is not speech.

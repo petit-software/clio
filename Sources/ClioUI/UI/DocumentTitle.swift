@@ -12,6 +12,8 @@ struct DocumentTitle: View {
     let subtitle: String
     /// Nil leaves the chevron out — a dictation has no one invited.
     var attendees: [MeetingAttendee]?
+    /// Who the call's own window showed on the call, where it was read.
+    var joined: [MeetingAttendee] = []
     /// The room there is for it, where the page knows: past it the name and
     /// the date are cut short with an ellipsis. Nil, it takes what it needs.
     var maxWidth: CGFloat?
@@ -37,7 +39,7 @@ struct DocumentTitle: View {
             }
             .font(.system(size: 13, weight: .bold))
             .foregroundStyle(Color.primary)
-            DocumentSubtitle(subtitle: subtitle, attendees: attendees)
+            DocumentSubtitle(subtitle: subtitle, attendees: attendees, joined: joined)
                 .font(.system(size: 11))
         }
     }
@@ -73,6 +75,9 @@ struct DocumentSubtitle: View {
     let subtitle: String?
     /// Nil leaves the chevron out — a dictation has no one invited.
     var attendees: [MeetingAttendee]?
+    /// Who was on the call, where its window was read: then the line
+    /// counts them, and the menu lists them over those invited.
+    var joined: [MeetingAttendee] = []
     var chevronSize: CGFloat = 8
     @Environment(\.copyWithToast) private var copyWithToast
 
@@ -91,13 +96,14 @@ struct DocumentSubtitle: View {
                     .lineLimit(1)
                     .truncationMode(.tail)
             }
-            if let attendees, !attendees.isEmpty {
+            if let attendees, !attendees.isEmpty || !joined.isEmpty {
                 if subtitle != nil { Text("·") }
                 Menu {
-                    AttendeesMenu(attendees: attendees, copyWithToast: copyWithToast)
+                    AttendeesMenu(attendees: attendees, joined: joined, copyWithToast: copyWithToast)
                 } label: {
                     HStack(spacing: 3) {
-                        Text(attendees.count == 1 ? "1 participant" : "\(attendees.count) participants")
+                        Text(!joined.isEmpty ? "\(joined.count) on the call"
+                             : attendees.count == 1 ? "1 participant" : "\(attendees.count) participants")
                         Chevron(size: chevronSize)
                     }
                     .contentShape(Rectangle())
@@ -109,7 +115,8 @@ struct DocumentSubtitle: View {
                 .buttonStyle(.plain)
                 .menuIndicator(.hidden)
                 .fixedSize()
-                .help("Who was invited; click a name to copy their email")
+                .help(joined.isEmpty ? "Who was invited; click a name to copy their email"
+                                     : "Who was on the call, and who was invited; click an invited name to copy their email")
                 .accessibilityLabel("Participants")
             }
         }

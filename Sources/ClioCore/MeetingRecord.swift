@@ -139,6 +139,10 @@ public struct MeetingRecord: Sendable, Equatable {
     public var startDate: Date
     public var endDate: Date?
     public var attendees: [MeetingAttendee] = []
+    /// Who was on the call, as the call app's own window showed them
+    /// (`CallWindowReader`): names only, whoever records marked. Empty
+    /// when nothing was read — then the invitation is all there is.
+    public var joined: [MeetingAttendee] = []
     public var notes = ""
     public var summary: String?
     public var joinURL: URL?
@@ -367,6 +371,12 @@ public enum MeetingMarkdown {
         if let url = record.joinURL { out.append("link: \(url.absoluteString)") }
         if let event = record.eventID { out.append("event: \(event)") }
         if let key = record.eventKey { out.append("event-key: \(key)") }
+        // Who the call's window showed on the call, when it was read.
+        if !record.joined.isEmpty {
+            out.append("joined: " + record.joined.map {
+                $0.name.replacingOccurrences(of: ";", with: ",") + ($0.isMe ? " (me)" : "")
+            }.joined(separator: "; "))
+        }
         // The names of the voices, and who gave them: the transcript shows
         // the name, and this is what says which voice it belongs to and
         // whether a model may still change it.
@@ -512,6 +522,12 @@ public enum MeetingMarkdown {
         record.eventID = front["event"].flatMap { $0.isEmpty ? nil : $0 }
         record.eventKey = front["event-key"].flatMap { $0.isEmpty ? nil : $0 }
         record.attendees = attendees
+        record.joined = (front["joined"] ?? "").components(separatedBy: ";").compactMap { part in
+            var name = part.trimmingCharacters(in: .whitespaces)
+            let isMe = name.hasSuffix(" (me)")
+            if isMe { name = String(name.dropLast(" (me)".count)) }
+            return name.isEmpty ? nil : MeetingAttendee(name: name, isMe: isMe)
+        }
         let notes = block(sections["notes"])
         record.notes = notes == "*No notes.*" ? "" : notes
         let summary = block(sections["summary"])
