@@ -879,6 +879,27 @@ enum MarkdownStyle {
                 } else {
                     hang += width(marker, .monospacedDigitSystemFont(ofSize: size, weight: .medium))
                 }
+                // A model writes "*   item", three spaces where one is asked
+                // for, and the hang counts one: the first line then sat two
+                // spaces in from the lines under it. The spaces past the
+                // first take no room — set too small to see, as a to-do's
+                // "- " is — except on the caret's line, where they are
+                // there to be edited and the hang takes them in instead.
+                if box == nil {
+                    var extra = NSRange(location: NSMaxRange(span.range) + 1, length: 0)
+                    while NSMaxRange(extra) < NSMaxRange(itemLine),
+                          string.character(at: NSMaxRange(extra)) == 0x20 {
+                        extra.length += 1
+                    }
+                    if extra.length > 0 {
+                        if shown {
+                            hang += width(string.substring(with: extra), body)
+                        } else {
+                            storage.addAttribute(.font, value: NSFont.systemFont(ofSize: 0.01),
+                                                 range: extra)
+                        }
+                    }
+                }
                 let hanging = NSMutableParagraphStyle()
                 hanging.setParagraphStyle(paragraph)
                 hanging.headIndent = hang
@@ -1097,6 +1118,26 @@ extension MarkdownTextView {
         view.setSelectedRange(NSRange(location: 4, length: 4))
         key("k")
         expect("⌘K makes a link", view.string, "see [docs]()")
+
+        // A bullet as a model writes it, three spaces after the star, long
+        // enough to wrap; the caret on the line after, so nothing is revealed.
+        for marker in ["*   ", "- "] {
+            let item = marker + String(repeating: "word ", count: 40)
+            set(item + "\nafter")
+            window.contentView?.layoutSubtreeIfNeeded()
+            view.layoutManager?.ensureLayout(for: view.textContainer!)
+            if let layout = view.layoutManager {
+                let first = layout.glyphIndexForCharacter(at: (marker as NSString).length)
+                var firstLine = NSRange()
+                let fragment = layout.lineFragmentRect(forGlyphAt: first, effectiveRange: &firstLine)
+                let second = NSMaxRange(firstLine)
+                let secondFragment = layout.lineFragmentRect(forGlyphAt: second, effectiveRange: nil)
+                let x1 = fragment.minX + layout.location(forGlyphAt: first).x
+                let x2 = secondFragment.minX + layout.location(forGlyphAt: second).x
+                expect("A wrapped \(marker.debugDescription) item's second line is under its first word",
+                       String(format: "%.1f", abs(x2 - x1)), "0.0")
+            }
+        }
 
         set("- [ ] write notes")
         window.contentView?.layoutSubtreeIfNeeded()
