@@ -113,6 +113,7 @@ CLIO_INTEGRATION=1 swift test --filter DictationLatency   # from the key let go 
 CLIO_INTEGRATION=1 swift test --filter SanitizerIntegration   # what the installed speech model says after three seconds of silence, segment by segment; downloads nothing
 CLIO_INTEGRATION=1 swift test --filter ModelResidency     # load, use and free the installed speech model and GGUF: does the memory come back; downloads nothing
 CLIO_INTEGRATION=1 CLIO_SUMMARY_MODEL=~/Library/Application\ Support/com.bartbak.clio/models/<id>/<file>.gguf swift test --filter SummaryModelIntegration   # a GGUF through llama.cpp: a prompt, then a whole meeting; downloads nothing
+CLIO_INTEGRATION=1 swift test --filter ParakeetIntegration   # both Parakeets, downloaded as the app does it, on macOS's own voice: a sentence, 17 s in sentences, silence, German; the first run downloads 950 MB into /tmp
 CLIO_INTEGRATION=1 swift test --filter SpeakerIntegration   # the real speaker models on macOS's own voices: turns told apart, then a whole call through a session, Whisper and a summary model; the first run downloads 17 MB into /tmp
 CLIO_SPEAKER_MINUTES=60 CLIO_INTEGRATION=1 swift test --filter aLongCall   # an hour of call through the diarizer alone: the time and the memory
 CLIO_LONG_MEETING=60 swift test --filter LongMeeting      # an hour of meeting through a real session and an installed model; downloads nothing
@@ -332,6 +333,29 @@ the link would put the model outside our folder and hide Delete, when
 deleting it removes the link and nothing else. A linked WhisperKit folder
 without a `tokenizer/` beside it makes WhisperKit reach for the network on
 first load — the same trap as the shared cache.
+
+**Two engines run speech models, and the folder says which.** NVIDIA's
+Parakeet TDT (0.6B v3, 25 European languages; v2, English) is run by
+FluidAudio, not WhisperKit (`ParakeetEngine`). Both are compiled Core ML
+at the top of a folder, so both are `.speech`; a Parakeet folder is the
+one with `parakeet_vocab.json` in it, and v3 the one with
+`JointDecisionv3.mlmodelc` (`SpeechFamily`). `SpeechEngine` is what the
+app holds: it gives a model to one engine and lets the other go. The
+tests and tools that make a `WhisperKitEngine` of their own still do, so
+with a Parakeet selected they would be handed a model it cannot load.
+FluidAudio is taken with `traits: []` — the reason `Package.swift` asks
+for tools 6.2 — which leaves out its text-to-speech, its diarizer, a
+prebuilt framework and a resource bundle, which is `Bundle.module`. It is
+loaded with `AsrModels.loadLocal`: the library's other loaders download
+what is missing. Each repo's root holds several builds of the model, so
+the catalog names the five entries to take (`CatalogModel.files`).
+Parakeet takes no prompt and does not translate: the vocabulary and
+"Translate to English" do nothing while one is selected, and nothing in
+Settings says so but the model's note. Its text is not put through
+`TranscriptSanitizer` — given three seconds of silence both wrote
+nothing — and its timed words are cut into sentences at full stops for
+`Transcript.segments`; v2 ran three sentences together with commas, so a
+line two people share may divide less finely than Whisper's.
 
 **llama.cpp is a binary target, not MLX.** MLX Swift compiles its Metal
 shaders only under Xcode, and `swift build` is how this app is built and
@@ -1200,6 +1224,12 @@ Verified by something repeatable:
   not, the newest turns kept; and in the real window on the sample
   meeting with Gemma 3 12B (`CLIO_CHAT_SHOW`): a question answered in
   2 s, the summary reworded as a message
+- both Parakeets (`ParakeetIntegration`): downloaded through
+  `ModelManager` — five entries each, 483 and 464 MB — loaded from that
+  folder through `SpeechEngine`, on macOS's own voice: a sentence in
+  about 40 ms, 17 s in 140 ms (v3) and 75 ms (v2), silence as nothing,
+  German written as German by v3; a load is 11 s the first time a model
+  is ever loaded and a tenth of a second after
 - a meeting's vocabulary as Whisper's prompt does not empty the transcript
   (`SanitizerIntegration`)
 - segmenting, echo removal, the queue's order, calendar matching, call
@@ -1336,6 +1366,11 @@ Not verified, and worth knowing:
   Stop Importing have not been used.
 - **the thirty-day sweep on real files**, and audio kept across a real
   meeting with a real microphone.
+- **Parakeet in the app.** Proven underneath only. Nobody has seen its
+  rows in Settings ▸ Model, downloaded one from there, dictated with it,
+  or run a meeting on it. Its memory has not been measured
+  (`ModelResidency` loads Whisper), nor a real voice, a long recording,
+  or one linked from elsewhere.
 - **an 8 GB Mac.** The speech model is freed before a downloaded summary
   model loads there (`makeRoomForSummary`), and the ceiling is 8k; both are
   decisions tested on numbers, on a 64 GB machine.
