@@ -51,6 +51,40 @@
     "retired": true
   },
   {
+    "id": "parakeet-tdt-0.6b-v3",
+    "displayName": "NVIDIA Parakeet TDT (0.6B v3)",
+    "repo": "FluidInference/parakeet-tdt-0.6b-v3-coreml",
+    "approximateBytes": 483000000,
+    "tier": "best",
+    "languages": "multilingual",
+    "note": "Very fast. 25 European languages, detected as spoken. No translation or custom vocabulary.",
+    "repoFolder": "",
+    "files": [
+      "Preprocessor.mlmodelc",
+      "Encoder.mlmodelc",
+      "Decoder.mlmodelc",
+      "JointDecisionv3.mlmodelc",
+      "parakeet_vocab.json"
+    ]
+  },
+  {
+    "id": "parakeet-tdt-0.6b-v2",
+    "displayName": "NVIDIA Parakeet TDT (0.6B v2)",
+    "repo": "FluidInference/parakeet-tdt-0.6b-v2-coreml",
+    "approximateBytes": 464000000,
+    "tier": "best",
+    "languages": "english",
+    "note": "Very fast. English only. No custom vocabulary.",
+    "repoFolder": "",
+    "files": [
+      "Preprocessor.mlmodelc",
+      "Encoder.mlmodelc",
+      "Decoder.mlmodelc",
+      "JointDecision.mlmodelc",
+      "parakeet_vocab.json"
+    ]
+  },
+  {
     "id": "qwen3-4b-instruct-2507-q4_k_m",
     "displayName": "Qwen3 4B",
     "repo": "unsloth/Qwen3-4B-Instruct-2507-GGUF",

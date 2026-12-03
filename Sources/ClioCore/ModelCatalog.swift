@@ -69,6 +69,10 @@ public struct CatalogModel: Codable, Sendable, Equatable, Identifiable {
     /// for the repo's root. The speaker models are several folders of one
     /// repo, taken from its root.
     public var repoFolder: String?
+    /// The entries of that folder to take, when it holds more than the
+    /// model: a Parakeet repo keeps every build of its encoder at its root,
+    /// and one is loaded. Each is a file's path or a folder's name.
+    public var files: [String]?
     /// The least memory, in gigabytes, a Mac needs to run it at all. Under
     /// it Settings does not offer the download. Nil: runs anywhere.
     public var minimumMemoryGB: Int?
@@ -82,9 +86,10 @@ public struct CatalogModel: Codable, Sendable, Equatable, Identifiable {
                 languages: ModelLanguages, note: String? = nil,
                 retired: Bool = false,
                 kind: ModelKind = .speech, fileName: String? = nil,
-                repoFolder: String? = nil,
+                repoFolder: String? = nil, files: [String]? = nil,
                 minimumMemoryGB: Int? = nil, recommendedMemoryGB: Int? = nil) {
         self.repoFolder = repoFolder
+        self.files = files
         self.minimumMemoryGB = minimumMemoryGB
         self.recommendedMemoryGB = recommendedMemoryGB
         self.id = id
@@ -117,6 +122,7 @@ public struct CatalogModel: Codable, Sendable, Equatable, Identifiable {
         kind = try c.decodeIfPresent(ModelKind.self, forKey: .kind) ?? .speech
         fileName = try c.decodeIfPresent(String.self, forKey: .fileName)
         repoFolder = try c.decodeIfPresent(String.self, forKey: .repoFolder)
+        files = try c.decodeIfPresent([String].self, forKey: .files)
         minimumMemoryGB = try c.decodeIfPresent(Int.self, forKey: .minimumMemoryGB)
         recommendedMemoryGB = try c.decodeIfPresent(Int.self, forKey: .recommendedMemoryGB)
     }
@@ -129,6 +135,12 @@ public struct CatalogModel: Codable, Sendable, Equatable, Identifiable {
     /// The folder in the repo the model's files are listed from: the model's
     /// own for a WhisperKit folder, the root for a single file.
     var repoPath: String { repoFolder ?? (fileName == nil ? id : "") }
+
+    /// Whether a file of the repo's folder is one to download.
+    func wants(path: String) -> Bool {
+        guard let files else { return true }
+        return files.contains { path == $0 || path.hasPrefix($0 + "/") }
+    }
 }
 
 /// The list of models we offer.
@@ -222,6 +234,32 @@ public enum ModelCatalog {
             languages: .multilingual,
             note: "No longer offered. Large v3 Turbo is close in accuracy, smaller and much faster.",
             retired: true),
+        // NVIDIA's Parakeet, converted to Core ML by FluidInference and run
+        // by FluidAudio, not WhisperKit (ParakeetEngine). Each repo's root
+        // holds several builds of the model; `files` are the four the
+        // engine loads and their vocabulary. Sizes measured from the repos.
+        CatalogModel(
+            id: "parakeet-tdt-0.6b-v3",
+            displayName: "NVIDIA Parakeet TDT (0.6B v3)",
+            repo: "FluidInference/parakeet-tdt-0.6b-v3-coreml",
+            approximateBytes: 483_000_000,
+            tier: .best,
+            languages: .multilingual,
+            note: "Very fast. 25 European languages, detected as spoken. No translation or custom vocabulary.",
+            repoFolder: "",
+            files: ["Preprocessor.mlmodelc", "Encoder.mlmodelc", "Decoder.mlmodelc",
+                    "JointDecisionv3.mlmodelc", "parakeet_vocab.json"]),
+        CatalogModel(
+            id: "parakeet-tdt-0.6b-v2",
+            displayName: "NVIDIA Parakeet TDT (0.6B v2)",
+            repo: "FluidInference/parakeet-tdt-0.6b-v2-coreml",
+            approximateBytes: 464_000_000,
+            tier: .best,
+            languages: .english,
+            note: "Very fast. English only. No custom vocabulary.",
+            repoFolder: "",
+            files: ["Preprocessor.mlmodelc", "Encoder.mlmodelc", "Decoder.mlmodelc",
+                    "JointDecision.mlmodelc", "parakeet_vocab.json"]),
 
         // Summary models: one GGUF each, 4-bit, from repos that track the
         // model's own release. Apple's on-device model holds about four

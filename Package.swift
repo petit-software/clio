@@ -1,4 +1,4 @@
-// swift-tools-version: 6.0
+// swift-tools-version: 6.2
 import PackageDescription
 
 let package = Package(
@@ -19,6 +19,13 @@ let package = Package(
         // parts that are easy to get wrong: a resumed or corrupt download,
         // atomic replacement, and not installing over a running copy.
         .package(url: "https://github.com/sparkle-project/Sparkle", from: "2.6.0"),
+        // NVIDIA's Parakeet on Core ML (ParakeetEngine): the other speech
+        // models Settings offers. With no traits — which is why this
+        // manifest asks for tools 6.2 — so its text-to-speech, its
+        // diarizer, the prebuilt framework and the resource bundle they
+        // bring are not built: a resource bundle is `Bundle.module`, which
+        // must not be in this app.
+        .package(url: "https://github.com/FluidInference/FluidAudio", from: "0.18.5", traits: []),
     ],
     targets: [
         // Everything that is not SwiftUI: settings, permissions, the hotkey tap,
@@ -33,6 +40,7 @@ let package = Package(
                     // (SpeakerDiarizer). The same package and revision as
                     // WhisperKit; a product of its own.
                     .product(name: "SpeakerKit", package: "WhisperKit"),
+                    .product(name: "FluidAudio", package: "FluidAudio"),
                 ]),
         // llama.cpp, prebuilt by its own project for every release: the
         // runtime for a downloaded summary model (LocalSummaryModel). A

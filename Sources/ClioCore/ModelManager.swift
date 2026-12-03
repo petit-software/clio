@@ -391,6 +391,11 @@ public final class ModelManager {
                 files = files.filter { $0.file.path == fileName }
                 guard !files.isEmpty else { throw ModelTransportError.emptyListing }
             }
+            // A repo that holds more than the model: only what is named.
+            if model.files != nil {
+                files = files.filter { model.wants(path: $0.file.path) }
+                guard !files.isEmpty else { throw ModelTransportError.emptyListing }
+            }
             // The speaker models: the folders of their repo this Mac loads,
             // out of every variant it holds.
             if model.kind == .speaker {

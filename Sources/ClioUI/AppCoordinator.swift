@@ -200,7 +200,7 @@ public final class AppCoordinator {
                 updates: UpdateManager? = nil,
                 levelMonitor: InputLevelMonitor? = InputLevelMonitor(),
                 calendar: MeetingCalendar? = nil,
-                engine: any TranscriptionEngine = WhisperKitEngine()) {
+                engine: any TranscriptionEngine = SpeechEngine()) {
         self.settingsStore = settingsStore
         self.permissions = permissions
         self.models = models
