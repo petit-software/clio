@@ -79,7 +79,7 @@ document. Clio has a Dock icon only while it is open.
 ## Three targets, and why
 
 - **`ClioCore`** — no SwiftUI. Everything with real logic, so it is testable
-  without standing up an app. All 334 tests live here.
+  without standing up an app. All 337 tests live here.
 - **`ClioUI`** — every view, plus `AppCoordinator`. A **library**, not part of
   the executable, because Xcode renders `#Preview` dependably in a library and
   flakily in an executable. That is the only reason it exists.
@@ -89,7 +89,7 @@ document. Clio has a Dock icon only while it is open.
 
 ```sh
 swift build
-swift test                                  # 334 tests, 43 suites, no network (one of them over HTTP, on the loopback address)
+swift test                                  # 337 tests, 44 suites, no network (one of them over HTTP, on the loopback address)
 ./scripts/build-app.sh                      # Clio.app, Developer ID signed
 ./scripts/release.sh                        # notarized, stapled DMG in dist/
 ./scripts/generate-appcast.sh               # signs it, writes dist/appcast.xml
@@ -114,6 +114,7 @@ CLIO_INTEGRATION=1 swift test --filter SanitizerIntegration   # what the install
 CLIO_INTEGRATION=1 swift test --filter ModelResidency     # load, use and free the installed speech model and GGUF: does the memory come back; downloads nothing
 CLIO_INTEGRATION=1 CLIO_SUMMARY_MODEL=~/Library/Application\ Support/com.bartbak.clio/models/<id>/<file>.gguf swift test --filter SummaryModelIntegration   # a GGUF through llama.cpp: a prompt, then a whole meeting; downloads nothing
 CLIO_INTEGRATION=1 swift test --filter ParakeetIntegration   # both Parakeets, downloaded as the app does it, on macOS's own voice: a sentence, 17 s in sentences, silence, German; the first run downloads 950 MB into /tmp
+CLIO_INTEGRATION=1 CLIO_CHAT_FILE="$HOME/Documents/Clio Meetings/<file>.md" CLIO_CHAT_ASK="what must I do|what is 3Bin" swift test --filter ChatIntegration   # a chat about that file by the installed summary model: each question after the ones before, the answers printed; reads only
 CLIO_INTEGRATION=1 swift test --filter SpeakerIntegration   # the real speaker models on macOS's own voices: turns told apart, then a whole call through a session, Whisper and a summary model; the first run downloads 17 MB into /tmp
 CLIO_SPEAKER_MINUTES=60 CLIO_INTEGRATION=1 swift test --filter aLongCall   # an hour of call through the diarizer alone: the time and the memory
 CLIO_LONG_MEETING=60 swift test --filter LongMeeting      # an hour of meeting through a real session and an installed model; downloads nothing
@@ -603,6 +604,25 @@ is kept by the meeting's start (`AppCoordinator.chats`), so a rename
 keeps it, and it is gone at quit. The bubble is in search's toolbar item
 (`SearchToolbarItem(chat:)`), and the toast moves left of it
 (`chatOfferedFor`).
+
+**The chat reads a long transcript for the question, and was reading it
+blind.** Asked "what bart must do" about an hour and fifty minutes, it
+answered with the summary's two next steps; asked "what is 3Bin" — a
+word from its own answer — "This information is not in the provided
+text." Three causes, each fixed. The pieces' reader was never told who
+asks, so it looked for a Bart in the third person among lines marked
+"Me" (`extractInstructions(user:)`). A word nothing defines is NONE in
+every piece, so the two lines that use it never reached the answer:
+`lines(of:mentioning:)` finds the lines with the question's rarer words
+by looking, with the line either side, and they go in whatever the
+pieces said. And the instructions asked for no more sentences than
+needed and a plain "not in it": they now ask for everything from
+summary, notes and transcript together, say the transcript mishears
+words, and keep "not covered" for when nothing touches the question.
+`ChatIntegration` asks a real file: the same two questions on Gemma 3
+12B came back as eight things to do, and where 3Bin comes up and what
+is said of it — though not that it is "freebie" misheard, which the
+instructions suggest and it did not take. 18 s each.
 
 **The chat docks, and the window makes the room.** Docked, the chat is a
 column of the document itself (`MeetingDocumentView.document`, 320 points):

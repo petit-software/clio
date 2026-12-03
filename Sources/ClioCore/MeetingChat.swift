@@ -36,11 +36,24 @@ public enum MeetingChat {
         the call.
 
         Answer the last question. Where it is about the meeting, use only \
-        what you were given, and say so plainly when the answer is not in \
-        it. Where it asks for text to be rewritten, rephrased, shortened or \
-        translated, give the new text and nothing else. Whole sentences, \
-        and no more of them than the question needs. Plain Markdown, no \
-        headings, no introduction.
+        what you were given — all of it: the summary, the notes and the \
+        transcript each hold things the others leave out, so an answer \
+        that lists things (what someone has to do, what was decided) \
+        gathers every one of them from all three, not only from a "Next \
+        steps" list. A question may lean on the conversation so far: a \
+        word it asks about may be one you used in an earlier answer.
+
+        The transcript was written by a speech model and mishears words, \
+        names above all. Asked what a word in it means, say where it comes \
+        up and what is said around it, and if it looks misheard, what it \
+        most likely is ("3Bin" beside talk of "freebie nudges" is \
+        probably "freebie"). Say the meeting does not cover something \
+        only when nothing you were given touches it at all.
+
+        Where the question asks for text to be rewritten, rephrased, \
+        shortened or translated, give the new text and nothing else. Whole \
+        sentences or a short list, as long as the answer needs and no \
+        longer. Plain Markdown, no headings, no introduction.
         """
 
     /// What the model is told before a question: the user's own
@@ -81,6 +94,64 @@ public enum MeetingChat {
         question, with who said it. Use only what is in the transcript. If \
         nothing in this part helps, answer with the single word NONE.
         """
+
+    /// The extractor's instructions: Clio's, and who is asking. A piece of
+    /// transcript says "Me", and the question says "Bart": asked "what
+    /// bart must do", the extractor went through an hour and fifty minutes
+    /// looking for a Bart in the third person, and the answer was the
+    /// summary's two next steps.
+    static func extractInstructions(user: String?) -> String {
+        guard let user = user?.trimmingCharacters(in: .whitespacesAndNewlines), !user.isEmpty
+        else { return extractInstructions }
+        return extractInstructions + "\n\n" + about(user)
+    }
+
+    /// Words a question has that say nothing about what it is after.
+    static let stopwords: Set<String> = [
+        "the", "and", "for", "are", "was", "were", "what", "who", "whom", "when", "where", "why",
+        "how", "which", "that", "this", "these", "those", "with", "from", "about", "into", "does",
+        "did", "has", "have", "had", "will", "would", "should", "could", "can", "must", "need",
+        "needs", "you", "your", "they", "them", "their", "she", "her", "his", "him", "our", "not",
+        "any", "all", "say", "said", "says", "tell", "told", "give", "list", "there", "been",
+        "meeting", "call", "please", "make", "more", "some", "than", "then", "also", "just",
+    ]
+
+    /// The lines of a transcript that have a word of the question in
+    /// them, each with the line before and after, in order, cut to
+    /// `limit`. Found by looking, not by a model: asked "what is 3Bin",
+    /// every piece of the transcript answered NONE — nothing in it says
+    /// what 3Bin is — and the two lines that use the word, with "freebie
+    /// nudges" a sentence away, never reached the answer. A word in more
+    /// than a tenth of the lines (and more than twenty) finds nothing: it
+    /// is what the whole meeting is about. Empty when no word is rare.
+    static func lines(of transcript: String, mentioning question: String, limit: Int) -> String {
+        let lines = transcript.split(separator: "\n", omittingEmptySubsequences: true).map(String.init)
+        guard !lines.isEmpty else { return "" }
+        let words = SpeakerRoster.tokens(question).filter { $0.count >= 3 && !stopwords.contains($0) }
+        guard !words.isEmpty else { return "" }
+        let tokens = lines.map(SpeakerRoster.tokens)
+        let most = max(20, lines.count / 10)
+        var wanted = Set<Int>()
+        for word in words {
+            let hits = tokens.indices.filter { tokens[$0].contains(word) }
+            guard !hits.isEmpty, hits.count <= most else { continue }
+            for hit in hits {
+                for index in max(0, hit - 1)...min(lines.count - 1, hit + 1) { wanted.insert(index) }
+            }
+        }
+        var out: [String] = []
+        var used = 0
+        var last = -1
+        for index in wanted.sorted() {
+            let line = cut(lines[index], to: 600)
+            guard used + line.count + 4 <= limit else { break }
+            if last >= 0, index > last + 1 { out.append("…") }
+            out.append(line)
+            used += line.count + 4
+            last = index
+        }
+        return out.joined(separator: "\n")
+    }
 
     /// What a piece's answer is when it had nothing for the question.
     static func isNothing(_ answer: String) -> Bool {
@@ -124,17 +195,28 @@ public enum MeetingChat {
             // Too long to send whole: each piece is asked what it has for
             // this question, and the answer is written from that.
             var found: [String] = []
-            let pieceRoom = max(500, limit - asked.count - 40)
+            // The lines that have the question's words, found by looking:
+            // a third of the room at most.
+            let mentions = lines(of: material, mentioning: question, limit: room / 3)
+            // The question before this one, for one that leans on it.
+            let earlier = history.last(where: { $0.role == .user }).map {
+                "\n\nThe question before it was: " + cut($0.text, to: 300)
+            } ?? ""
+            let pieceRoom = max(500, limit - asked.count - earlier.count - 40)
             for piece in MeetingSummarizer.pieces(of: material, limit: pieceRoom) {
                 try Task.checkCancellation()
                 let answer = MeetingSummarizer.clean(try await model.respond(
-                    instructions: extractInstructions, prompt: "\(asked)\n\nTranscript:\n\(piece)"))
+                    instructions: extractInstructions(user: user),
+                    prompt: "\(asked)\(earlier)\n\nTranscript:\n\(piece)"))
                 if !isNothing(answer) { found.append(answer) }
             }
             label = "Excerpts from the transcript"
-            material = found.isEmpty
-                ? "Nothing in the transcript bears on the question."
-                : cut(found.joined(separator: "\n"), to: room)
+            let excerpts = found.isEmpty
+                ? (mentions.isEmpty ? "Nothing in the transcript bears on the question."
+                                    : "Nothing else in the transcript bears on the question.")
+                : cut(found.joined(separator: "\n"), to: room - mentions.count)
+            material = mentions.isEmpty ? excerpts
+                : excerpts + "\n\nLines of the transcript that use the question's words:\n" + mentions
         }
         try Task.checkCancellation()
 

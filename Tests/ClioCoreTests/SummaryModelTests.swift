@@ -37,6 +37,26 @@ struct MeetingChatTests {
         return record
     }
 
+    @Test("The transcript's lines that use a word of the question are found by looking, with the line either side")
+    func mentions() {
+        let transcript = (0..<60).map { "[0\($0 / 10):\($0 % 10)0] Me: line \($0) about the design" }
+            .enumerated().map { $0 == 30 ? "[03:00] Me: start from the 3Bin address" : $1 }
+            .joined(separator: "\n")
+        let found = MeetingChat.lines(of: transcript, mentioning: "what is 3Bin", limit: 2_000)
+        #expect(found == "[02:90] Me: line 29 about the design\n[03:00] Me: start from the 3Bin address\n"
+                + "[03:10] Me: line 31 about the design")
+        // A word the whole meeting is about finds nothing, and nor do the question's own.
+        #expect(MeetingChat.lines(of: transcript, mentioning: "what about the design", limit: 2_000).isEmpty)
+        #expect(MeetingChat.lines(of: transcript, mentioning: "what is 3Bin", limit: 30).isEmpty)
+    }
+
+    @Test("Whoever reads a piece for a question is told who is asking")
+    func extractorKnowsTheUser() {
+        #expect(MeetingChat.extractInstructions(user: nil) == MeetingChat.extractInstructions)
+        #expect(MeetingChat.extractInstructions(user: "Bart Bak")
+                == MeetingChat.extractInstructions + "\n\n" + MeetingChat.about("Bart Bak"))
+    }
+
     @Test("The model is told who is asking, after Clio's instructions or the user's own")
     func whoIsAsking() async throws {
         let model = ScriptedModel(pieceLimit: 100_000) { _, _ in "You." }
