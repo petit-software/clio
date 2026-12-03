@@ -406,15 +406,14 @@ visited — one toolbar item holding both, so one capsule of glass
 the tab bar's toolbar style — the title alone on a line, the items under
 it — and `windowToolbarStyle(.unified)` on the scene changed nothing
 (captured identical); `UnifiedToolbar` sets `toolbarStyle` on the window.
-The window has no traffic lights: `UnifiedToolbar` hides the three (hidden,
-not removed — `performClose` wants a close button to exist) and a ✕ on a
-disc of glass sits where the first was (`SettingsCloseButton`), laid over
-the sidebar's top safe area as the library's toast is: as a toolbar item
-on the sidebar it joined the arrows' capsule on the other side of the
-divide. Looked at, light and dark; not clicked — ⌘W closes the window as
-before.
+The window keeps its traffic lights. For one release (1.20) they were
+hidden and a ✕ on a disc of glass stood in their place, and it closed
+nothing: drawn over the sidebar's top safe area, and then as a view added
+to the title bar's own, every click at that spot went to `NSToolbarView`,
+which is above both. Only looked at before it shipped; the click sent
+in-app that found it out was written after.
 Over the rows a search field (⌘F), a flat grey capsule — no glass; it
-had it briefly, and only the ✕ over it does: while something is typed, the options
+had it briefly: while something is typed, the options
 it finds stand in the panes' place, each opening the pane it is on; Return
 opens the first, Esc clears. What it finds is `SettingsOption.all`, a list
 written by hand — an option's label and a few other words for it — and
