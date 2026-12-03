@@ -1,6 +1,6 @@
 cask "clio" do
-  version "1.21"
-  sha256 "09c270c3551fd23d1ad4bce30014e3bd9a7db824278ff924d865ac76be3300fd"
+  version "1.22"
+  sha256 "0071ce3bcff2c80eced13bfe332c545980766ab1fc847a667b931edad652015d"
 
   url "https://github.com/petit-software/clio/releases/download/v#{version}/Clio-#{version}.dmg"
   name "Clio"
