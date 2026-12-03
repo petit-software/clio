@@ -77,6 +77,8 @@ extension AppCoordinator {
             callWatch.meetingStarted()
             showMeetingWindow()
             watchCallWindow(for: session, event: event)
+            watchCallScreen(for: session, event: event)
+            session.invitationNow = { [weak self] in self?.event(of: $0) }
             await session.start()
             if case .failed(let reason) = session.phase {
                 meetingProblem = reason
@@ -118,6 +120,38 @@ extension AppCoordinator {
                   counts.looks, counts.withSpeaker, seen.joined.count)
             return seen
         }
+    }
+
+    /// Has pictures of the call's window taken for as long as `session`
+    /// records: whenever Zoom, Slack or a browser comes to the front, its
+    /// call window is read for the names of those invited, so the summary
+    /// can say who of them was on the call. Only for a meeting with an
+    /// invitation, where Settings ▸ Meetings turned it on and Clio already
+    /// has Screen Recording: nothing here asks for it.
+    func watchCallScreen(for session: MeetingSession, event: MeetingEvent?) {
+        callScreenWatcher?.stop()
+        callScreenWatcher = nil
+        guard settingsStore.settings.readsCallScreen, CallScreenReader.isAllowed,
+              let attendees = event?.attendees, !attendees.isEmpty else { return }
+        let watcher = CallScreenWatcher(attendees: attendees.filter { !$0.isMe })
+        callScreenWatcher = watcher
+        watcher.start()
+        session.screenSeen = { [weak self] in
+            watcher.stop()
+            if self?.callScreenWatcher === watcher { self?.callScreenWatcher = nil }
+            let seen = watcher.seen
+            NSLog("[call] screen read: %d pictures of a call window, %d of those invited seen",
+                  watcher.pictures, seen.count)
+            return seen
+        }
+    }
+
+    /// The calendar's event a meeting's notes were taken for, as it is
+    /// now, read from the meeting's own day. Nil for notes of no event,
+    /// an event since removed, and without calendar access.
+    func event(of record: MeetingRecord) -> MeetingEvent? {
+        guard record.eventID != nil || record.eventKey != nil else { return nil }
+        return calendar.events(on: record.startDate).first { record.isFor($0) }
     }
 
     /// What a session does when it ends, from what is installed and what
@@ -227,6 +261,7 @@ extension AppCoordinator {
         }
         if meeting.phase != .finished {
             callWindowWatcher?.stop()
+            callScreenWatcher?.stop()
             meeting.abandon()
         }
     }

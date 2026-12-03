@@ -108,6 +108,11 @@ public struct Settings: Codable, Equatable, Sendable {
     /// Read who is on a call, and who is speaking, from the call app's own
     /// window, for the names in the transcript. Zoom's desktop app.
     public var readsCallWindow: Bool = true
+    /// Take a picture of the call's window when Zoom, Slack or a browser
+    /// comes to the front while a meeting records, and read it for the
+    /// names of those invited: who was on the call, for the summary's
+    /// Participants. Off until asked for: it needs Screen Recording.
+    public var readsCallScreen: Bool = false
 
     // Day View — the card with the day's events: see DayView.swift.
     /// How long the card stays up, in seconds. Zero: until it is closed.
@@ -221,6 +226,7 @@ public struct Settings: Codable, Equatable, Sendable {
         summaryModelID = readOptional(.summaryModelID, String.self)
         meetingDetection = read(.meetingDetection, defaults.meetingDetection)
         readsCallWindow = read(.readsCallWindow, defaults.readsCallWindow)
+        readsCallScreen = read(.readsCallScreen, defaults.readsCallScreen)
 
         dayViewSeconds = read(.dayViewSeconds, defaults.dayViewSeconds)
         dayViewPosition = read(.dayViewPosition, defaults.dayViewPosition)

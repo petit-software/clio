@@ -193,6 +193,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             }
             return
         }
+        // What a picture of each call window is read as, now; with names
+        // in it, comma-separated, which of them were found.
+        if let names = ProcessInfo.processInfo.environment["CLIO_CALL_SCREEN"] {
+            Task { @MainActor in
+                let people = names == "1" ? [] : names.components(separatedBy: ",")
+                    .map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
+                let report = await CallScreenProbe.run(names: people)
+                FileHandle.standardError.write(Data((report + "\n").utf8))
+                exit(report.contains("FAILED") ? 1 : 0)
+            }
+            return
+        }
         // What a call's window says, for that many seconds: every element
         // whose text changed, to a file, and who was read as on the call
         // and as speaking. Run during a Zoom call.

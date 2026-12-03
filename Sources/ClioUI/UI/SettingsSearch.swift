@@ -102,6 +102,7 @@ struct SettingsOption: Identifiable, Equatable {
             ("Keep meeting audio", "recording m4a delete days"),
             ("Offer to take notes when a call starts", "detect zoom teams card"),
             ("Read names from the call window", "zoom google meet slack huddle browser speakers participants who spoke accessibility"),
+            ("Read who is on the call from pictures of its window", "screenshot screen recording participants accepted zoom slack huddle browser google meet attendance"),
             ("Write a summary when the meeting ends", "summarize automatically"),
             ("Instructions for the summary", "prompt edit"),
             ("Font", "summary serif timeless new york san francisco typeface"),

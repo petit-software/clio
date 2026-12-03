@@ -81,6 +81,9 @@ public final class AppCoordinator {
     /// Reads the call's window while the meeting records, for who is on
     /// the call and who speaks (`watchCallWindow`).
     var callWindowWatcher: CallWindowWatcher?
+    /// Takes pictures of the call's window while the meeting records, for
+    /// which of those invited are on it (`watchCallScreen`).
+    var callScreenWatcher: CallScreenWatcher?
     /// Settings ▸ Developer's dump of a call's window: what it is doing,
     /// then what it found.
     public var callDumpStatus: String?
@@ -344,6 +347,7 @@ public final class AppCoordinator {
         dismissToast()
         stopDayView()
         callWindowWatcher?.stop()
+        callScreenWatcher?.stop()
         meeting?.abandon()
         settingsStore.flush()
     }

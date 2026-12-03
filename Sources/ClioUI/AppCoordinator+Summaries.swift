@@ -77,7 +77,11 @@ extension AppCoordinator {
             summaryProblem = "No model can write a summary. Choose one in Settings ▸ Model."
             return
         }
-        guard let library, let record = library.record(at: url) else { return }
+        guard let library, var record = library.record(at: url) else { return }
+        // Who has said yes to the invitation, as the calendar has it now:
+        // a file written before answers were kept has none.
+        let invitation = event(of: record)
+        if let invitation { record.takeAnswers(from: invitation) }
         guard !record.lines.isEmpty else {
             summaryProblem = "Nothing was transcribed, so there is nothing to summarize."
             return
@@ -105,6 +109,7 @@ extension AppCoordinator {
             // Into the file as it is now, not as it was read: the notes may
             // have been edited meanwhile.
             guard var current = library.record(at: url) else { return }
+            if let invitation { current.takeAnswers(from: invitation) }
             current.summary = summary
             do {
                 try library.save(current, at: url)

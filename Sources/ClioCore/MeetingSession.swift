@@ -135,6 +135,13 @@ public final class MeetingSession {
     /// who was marked as speaking when — asked for once, as the meeting
     /// stops. Nil when nothing reads it.
     public var callObservation: (@MainActor () -> CallObservation?)?
+    /// Those invited whom pictures of the call's window showed, asked for
+    /// once, as the meeting stops. Nil when nothing takes them.
+    public var screenSeen: (@MainActor () -> [String])?
+    /// The meeting's event as the calendar has it when the meeting stops:
+    /// who has said yes by then, not who had when it began. Nil when
+    /// nothing asks, or the event is gone.
+    public var invitationNow: (@MainActor (MeetingRecord) -> MeetingEvent?)?
     /// What it answered, kept for naming the voices.
     private var observed: CallObservation?
     /// What the call's window has shown so far, asked for as each line of
@@ -340,6 +347,8 @@ public final class MeetingSession {
         // not the voices are told apart.
         observed = callObservation?()
         if let observed, !observed.joined.isEmpty { record.joined = observed.joined }
+        if let seen = screenSeen?(), !seen.isEmpty { record.seen = seen }
+        if let event = invitationNow?(record) { record.takeAnswers(from: event) }
         save()
 
         // New ones are not started now that both feeds are finished.

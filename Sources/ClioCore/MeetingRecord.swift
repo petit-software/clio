@@ -90,12 +90,17 @@ public struct MeetingAttendee: Codable, Sendable, Equatable, Hashable {
     /// Whoever is recording, by the calendar's account. They are "Me" in
     /// the transcript, so theirs is the one name no other voice can have.
     public var isMe: Bool
+    /// Said yes to the invitation, by the calendar. False for no answer,
+    /// a maybe, and a calendar that does not say.
+    public var accepted: Bool
 
-    public init(name: String, declined: Bool = false, email: String? = nil, isMe: Bool = false) {
+    public init(name: String, declined: Bool = false, email: String? = nil, isMe: Bool = false,
+                accepted: Bool = false) {
         self.name = name
         self.declined = declined
         self.email = email
         self.isMe = isMe
+        self.accepted = accepted
     }
 
     /// Field by field, as `Settings` is: a value written before `isMe`
@@ -106,6 +111,7 @@ public struct MeetingAttendee: Codable, Sendable, Equatable, Hashable {
         declined = (try? values.decode(Bool.self, forKey: .declined)) ?? false
         email = try? values.decode(String.self, forKey: .email)
         isMe = (try? values.decode(Bool.self, forKey: .isMe)) ?? false
+        accepted = (try? values.decode(Bool.self, forKey: .accepted)) ?? false
     }
 
     /// `Ana Ruiz <ana@example.com> (declined)`: how the Markdown has it;
@@ -114,6 +120,7 @@ public struct MeetingAttendee: Codable, Sendable, Equatable, Hashable {
         var text = name
         if let email { text += " <\(email)>" }
         if isMe { text += " (me)" }
+        if accepted { text += " (accepted)" }
         if declined { text += " (declined)" }
         return text
     }
@@ -122,6 +129,8 @@ public struct MeetingAttendee: Codable, Sendable, Equatable, Hashable {
         var text = markdown.trimmingCharacters(in: .whitespaces)
         declined = text.hasSuffix(" (declined)")
         if declined { text = String(text.dropLast(" (declined)".count)) }
+        accepted = text.hasSuffix(" (accepted)")
+        if accepted { text = String(text.dropLast(" (accepted)".count)) }
         isMe = text.hasSuffix(" (me)")
         if isMe { text = String(text.dropLast(" (me)".count)) }
         if text.hasSuffix(">"), let open = text.lastIndex(of: "<") {
@@ -129,6 +138,24 @@ public struct MeetingAttendee: Codable, Sendable, Equatable, Hashable {
             text = String(text[..<open]).trimmingCharacters(in: .whitespaces)
         }
         name = text
+    }
+}
+
+extension MeetingRecord {
+    /// Whether `event` is the one these notes were taken for: by its id,
+    /// or by the server's name for it, which outlives a sync.
+    public func isFor(_ event: MeetingEvent) -> Bool {
+        if let eventID, eventID == event.id { return true }
+        if let eventKey, let key = event.externalID, eventKey == key { return true }
+        return false
+    }
+
+    /// The invitation as the calendar has it now: people answer after a
+    /// meeting has begun, and a file written before answers were kept has
+    /// none. Nothing changes when the event has nobody on it.
+    public mutating func takeAnswers(from event: MeetingEvent) {
+        guard !event.attendees.isEmpty else { return }
+        attendees = event.attendees
     }
 }
 
@@ -143,6 +170,11 @@ public struct MeetingRecord: Sendable, Equatable {
     /// (`CallWindowReader`): names only, whoever records marked. Empty
     /// when nothing was read — then the invitation is all there is.
     public var joined: [MeetingAttendee] = []
+    /// Those invited whose names a picture of the call's window showed
+    /// (`CallScreenWatcher`), by the invitation's name for them. Beside
+    /// `joined`, not in it: a picture shows who is in view, not everyone,
+    /// and `joined` is who a voice can be.
+    public var seen: [String] = []
     public var notes = ""
     public var summary: String?
     public var joinURL: URL?
@@ -377,6 +409,11 @@ public enum MeetingMarkdown {
                 $0.name.replacingOccurrences(of: ";", with: ",") + ($0.isMe ? " (me)" : "")
             }.joined(separator: "; "))
         }
+        if !record.seen.isEmpty {
+            out.append("seen: " + record.seen.map {
+                $0.replacingOccurrences(of: ";", with: ",")
+            }.joined(separator: "; "))
+        }
         // The names of the voices, and who gave them: the transcript shows
         // the name, and this is what says which voice it belongs to and
         // whether a model may still change it.
@@ -528,6 +565,8 @@ public enum MeetingMarkdown {
             if isMe { name = String(name.dropLast(" (me)".count)) }
             return name.isEmpty ? nil : MeetingAttendee(name: name, isMe: isMe)
         }
+        record.seen = (front["seen"] ?? "").components(separatedBy: ";")
+            .map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
         let notes = block(sections["notes"])
         record.notes = notes == "*No notes.*" ? "" : notes
         let summary = block(sections["summary"])

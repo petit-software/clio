@@ -357,6 +357,19 @@ struct SpeakerTests {
         #expect(ZoomWindowText.tile("Mute, active speaker") == nil)
         #expect(ZoomWindowText.tile("Participants") == nil)
         #expect(ZoomWindowText.tile("Computer audio muted") == nil)
+        // As a real call had them: someone joining, and a chat message.
+        #expect(ZoomWindowText.tile("Jessica Thornhill, No audio connected")?.name == "Jessica Thornhill")
+        #expect(ZoomWindowText.row("Jessica Thornhill, No audio connected")?.name == "Jessica Thornhill")
+        #expect(ZoomWindowText.row("ok, ready!") == nil)
+        let joining = ZoomWindowText.scan([
+            CallWindowNode(role: "AXStaticText", title: "", description: "", value: "Jessica Thornhill, No audio connected",
+                           depth: 3, inOutline: true, classes: [], frame: []),
+            CallWindowNode(role: "AXStaticText", title: "", description: "", value: "Jessica Thornhill",
+                           depth: 3, inOutline: true, classes: [], frame: []),
+            CallWindowNode(role: "AXStaticText", title: "", description: "", value: "ok, ready!",
+                           depth: 3, inOutline: true, classes: [], frame: []),
+        ])
+        #expect(joining.participants.map(\.name) == ["Jessica Thornhill"])
 
         #expect(ZoomWindowText.row("Alice Smith (Host, me)")?.name == "Alice Smith")
         #expect(ZoomWindowText.row("Alice Smith (Host, me)")?.isMe == true)

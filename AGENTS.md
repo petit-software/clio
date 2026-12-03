@@ -41,9 +41,11 @@ One meeting, end to end.
 | 6½ | stop, with the speaker models installed: the call's side, written to a temporary file as it arrived, is diarized; each of the others' lines goes to the voice that spoke most of it ("Speaker 1", "Speaker 2"); a summary model names the voices the conversation names; the file is deleted | `ClioCore/SpeakerDiarization` (`StreamRecording`, `SpeakerAssignment`), `SpeakerDiarizer`, `SpeakerNamer`, `MeetingSession.identifyVoices` |
 | 6⅝ | the invitation holds the voices to itself: more voices than people invited and a small one that sounds like another is folded into it; a guess is never the name of whoever records, nor of anyone uninvited while the count allows; the last voice is the last person | `ClioCore/SpeakerRoster`, `Diarization.folded`, `SpeakerNamer.settle` |
 | 6⅝½ | while the meeting recorded, the call's window was read through Accessibility — Zoom's every 400 ms by what its tiles say, a Google Meet page or a Slack huddle once a second by the classes on its tiles: who is on the call, who it marks as speaking. At stop those who came stand in for those invited (`joined:` in the file), and a voice whose lines one person was marked as speaking through is theirs, before any rule or model | `ClioCore/CallWindow` (`CallSource`, `ZoomWindowText`, `WebCallText`, `CallLog`, `CallObservation`), `CallWindowReader` (`CallWindowWatcher`), `AppCoordinator.watchCallWindow` |
+| 6⅝¾ | with Settings ▸ Meetings ▸ "Read who is on the call from pictures of its window" on, and Screen Recording granted: whenever Zoom, Slack or a browser comes to the front, a moment after and every half minute while it stays, its call window is pictured and the picture read for the names of those invited (`seen:` in the file); never kept | `ClioCore/CallScreen`, `CallScreenReader` (`CallScreenWatcher`), `AppCoordinator.watchCallScreen` |
 | 6¾ | each voice's print is compared with those of earlier meetings: one they are sure of is named from them alone, the rest go to the model as evidence; then the prints are kept, under the names they ended with | `ClioCore/VoiceMemory` (`VoiceprintMatcher`), `ClioUI/AppCoordinator+Voices` |
 | 6⅞ | where Settings ▸ Meetings keeps audio: both sides encoded to AAC beside the notes (`Name.me.m4a`, `Name.others.m4a`), on the meeting's clock, renamed and trashed with the Markdown; played from the meeting's page | `ClioCore/MeetingAudio`, `ClioUI/UI/MeetingPlayer` |
 | 7 | stop: drain, then a summary — by Apple's on-device model (macOS 26), or by a downloaded GGUF run by llama.cpp, whichever Settings ▸ Model names; any saved meeting can be summarized again from its ⋯ menu | `MeetingSession.stop`, `ClioCore/MeetingSummarizer`, `LocalSummaryModel`, `ClioUI/AppCoordinator+Summaries` |
+| 7¼ | the summary begins with Participants: those who said yes to the invitation, as the calendar has it when the meeting stops, each marked on the call or not seen where the window was read or pictured | `MeetingSummarizer.participants`, `withParticipants`, `MeetingRecord.takeAnswers` |
 | 7½ | a saved meeting with a transcript has a bubble beside search: a chat about it, answered by the summary model from the transcript, notes and summary; a rounded panel down the page's right, closed by its ✕, the bubble or Esc; kept until quit, never written to the file | `ClioCore/MeetingChat`, `ClioUI/AppCoordinator+Chat`, `ClioUI/UI/MeetingChatPanel` |
 | 8 | the call app lets go of the mic for 30 s → a card says the call seems to have ended and counts fifteen seconds down; Keep Recording, or the meeting stops itself | `CallWatch`, `AppCoordinator.offerToKeepRecording` |
 | 9 | the folder is the library: every file read back, watched, searchable, edited in place | `ClioCore/MeetingLibrary`, `ClioUI/UI/LibraryView` |
@@ -77,7 +79,7 @@ document. Clio has a Dock icon only while it is open.
 ## Three targets, and why
 
 - **`ClioCore`** — no SwiftUI. Everything with real logic, so it is testable
-  without standing up an app. All 315 tests live here.
+  without standing up an app. All 328 tests live here.
 - **`ClioUI`** — every view, plus `AppCoordinator`. A **library**, not part of
   the executable, because Xcode renders `#Preview` dependably in a library and
   flakily in an executable. That is the only reason it exists.
@@ -87,7 +89,7 @@ document. Clio has a Dock icon only while it is open.
 
 ```sh
 swift build
-swift test                                  # 315 tests, 40 suites, no network (one of them over HTTP, on the loopback address)
+swift test                                  # 328 tests, 42 suites, no network (one of them over HTTP, on the loopback address)
 ./scripts/build-app.sh                      # Clio.app, Developer ID signed
 ./scripts/release.sh                        # notarized, stapled DMG in dist/
 ./scripts/generate-appcast.sh               # signs it, writes dist/appcast.xml
@@ -164,6 +166,7 @@ open -n -W --env CLIO_CALENDAR_REPORT=1 --stderr /tmp/cal.txt "$PWD/Clio.app"; c
 CLIO_MEETING_TEST=24 Clio.app/Contents/MacOS/Clio         # a real meeting, into a temp folder, Markdown printed; play `say` meanwhile
 CLIO_SUMMARIZE="$HOME/Documents/Clio Meetings/<file>.md" Clio.app/Contents/MacOS/Clio   # Summarize Again on that file with the model Settings names; writes into it, prints the summary
 open -n -W --env CLIO_CALL_DUMP=120 --stderr /tmp/call.txt /Applications/Clio.app; cat /tmp/call.txt          # during a Zoom call: its window's accessibility tree once a second for two minutes, every element whose text changed, to /tmp/clio-call-dump.txt (CLIO_CALL_DUMP_OUT), and who was read as on the call and as speaking; `--env CLIO_CALL_APP=meet` (or `slack`) for a call that is a web page; through `open`, because run from a shell the Accessibility permission asked about is the terminal's; CLIO_CALL_ENHANCED=1 sets AXEnhancedUserInterface on Zoom first
+open -n -W --env CLIO_CALL_SCREEN=1 --stderr /tmp/screen.txt /Applications/Clio.app; cat /tmp/screen.txt   # during a call: every window of Zoom, Slack and each browser, whether its title is taken for a call, and every line of text a picture of it is read as; =“Ana Ruiz, Tom” also says which of those names were found; through `open`, for the Screen Recording permission
 CLIO_NAME_VOICES="$HOME/Documents/Clio Meetings/<file>.md" Clio.app/Contents/MacOS/Clio   # that file's voices named again from its transcript: what the model is shown, and the names; reads only, unless CLIO_NAME_VOICES_WRITE=1
 ```
 
@@ -379,7 +382,15 @@ visited — one toolbar item holding both, so one capsule of glass
 the tab bar's toolbar style — the title alone on a line, the items under
 it — and `windowToolbarStyle(.unified)` on the scene changed nothing
 (captured identical); `UnifiedToolbar` sets `toolbarStyle` on the window.
-Over the rows a search field (⌘F): while something is typed, the options
+The window has no traffic lights: `UnifiedToolbar` hides the three (hidden,
+not removed — `performClose` wants a close button to exist) and a ✕ on a
+disc of glass sits where the first was (`SettingsCloseButton`), laid over
+the sidebar's top safe area as the library's toast is: as a toolbar item
+on the sidebar it joined the arrows' capsule on the other side of the
+divide. Looked at, light and dark; not clicked — ⌘W closes the window as
+before.
+Over the rows a search field (⌘F), a flat grey capsule — no glass; it
+had it briefly, and only the ✕ over it does: while something is typed, the options
 it finds stand in the panes' place, each opening the pane it is on; Return
 opens the first, Esc clears. What it finds is `SettingsOption.all`, a list
 written by hand — an option's label and a few other words for it — and
@@ -762,7 +773,12 @@ on, active speaker" on a tile and "Name (Host, me)" in the participants
 panel because three open-source tools report the first and one the second
 (docs/call-names-plan.md). Clio has not read a call yet: `CLIO_CALL_DUMP`
 is the instrument, and its output from a real call is what the parser's
-tests should be rewritten against. The strings are English; a Zoom in
+tests should be rewritten against. One real call's file has corrected it
+twice since: "Name, No audio connected" is a state like the others, on a
+tile and on a row, and a row with "!" or "?" in it is something said in
+the chat, not someone. The same file had two people who were on no such
+call, from a chat list under another outline; nothing tells those from
+participants yet. The strings are English; a Zoom in
 another language matches nothing, and the meeting is then named as before.
 While the meeting runs, each line of the call is headed with who was
 marked speaking through it (`MeetingSession.nameAsItArrives`), on voice
@@ -785,6 +801,39 @@ the other app's windows behave — unless the probe is told to. A look that find
 leaves the tree when minimized or on another Space, and nobody left the
 call because of it. Names from the call are guesses in the file, like a
 model's, so that one misreading does not teach the voice store a name.
+
+**The summary's Participants are written by the code, not the model.**
+The instructions ask for the section and the prompt carries the list
+(`participantsHeading`), and that was not enough: told to copy two lines
+as they were, Gemma 3 12B wrote eight — everyone the transcript mentions,
+"Ajin" and "Magent" among them, words it had misheard. `withParticipants`
+takes out whatever the model put under that heading and heads the summary
+with the list itself, so the user's own instructions cannot lose it
+either. Only people the invitation has are ever listed: those who
+accepted, whoever records, and anyone else invited who was seen on the
+call. What the window was read as showing has had "Jessica Thornhill, No
+audio connected" and "ok, ready!" among its names, and two people from a
+chat. A file whose invitation has no answers — every one written before
+this, and a calendar that gives none — says nobody "had not accepted";
+Summarize Again reads the answers from the calendar again
+(`AppCoordinator.event(of:)`), and so does a meeting when it stops.
+
+**A picture of the call finds only people who were invited.**
+`CallScreen.seen` searches the text of a picture for each invited name
+and nothing else, so no misreading can add a participant. It needs Screen
+Recording — the permission the process tap was chosen to avoid — and is
+off until turned on; nothing asks for the permission but the toggle. Not
+every window is pictured: Slack's own lists everyone the user writes to,
+Zoom's has its chats, a browser may show the calendar event and all its
+guests, and those are all people invited. `CallScreen.isCall` goes by the
+window's title — "Meeting" or "Webinar" for Zoom, "Huddle" for Slack,
+"Meet", "Zoom", "Huddle", "Teams", "Webex" or "Whereby" as a word for a
+browser — and those titles are from memory, not from a call: a call whose
+window is called something else is never pictured, and
+`CLIO_CALL_SCREEN` prints every title with the verdict. Someone whose
+name on the call is not the invitation's ("aesign", for Alessandro) is
+not found. `seen` is beside `joined`, not in it: `joined` is who a voice
+can be, and a picture shows who is in view.
 
 **A long transcript is summarized a piece at a time even when it fits.**
 The same call, 55,000 characters inside Gemma's 32k context, given whole:
@@ -1216,6 +1265,18 @@ Not verified, and worth knowing:
   invitation's well enough to find who records when the panel is closed.
   The Settings toggle has been looked at in the tool, where Clio has no
   permission; not in the installed app, and not switched.
+- **a picture of a call, at all.** `CallScreen` is tested on lines of
+  text written by hand; `CallScreenReader` has never been run — not the
+  capture, not Vision on a gallery of tiles, not the watcher against an
+  app coming to the front. Not known: what the call windows of Zoom, a
+  Slack huddle and Meet are titled here, whether names on small tiles
+  are read at 2,560 pixels, what a picture and its reading cost, and
+  whether macOS asks again every month for the permission. The toggle
+  has not been looked at or switched. Nor has the calendar's answer been
+  seen arriving: `accepted` is EventKit's `participantStatus`, and
+  Summarize Again from the tool has no calendar — the summary of a real
+  meeting came out with Participants at its head (Gemma 3 12B, 124 s),
+  from what the window had been read as, with nobody marked accepted.
 - **voices on a real call.** Everything above is synthetic voices, clean
   and far apart (0.85 and more between them). People on one call, on one
   codec, some of them on a speakerphone in one room, are the real test and

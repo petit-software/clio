@@ -102,6 +102,18 @@ public struct SettingsView: View {
     public var body: some View {
         NavigationSplitView(columnVisibility: .constant(.all)) {
             SettingsSidebar(selection: pane, select: open)
+                // In the traffic lights' place, which the window hides
+                // (`UnifiedToolbar`): one ✕ on glass. Laid over the top
+                // safe area, as the library's toast is — as a toolbar
+                // item it joined the arrows' capsule across the divide.
+                .overlay(alignment: .topLeading) {
+                    SettingsCloseButton()
+                        // The search field's leading edge, and the
+                        // arrows' centre line across the divide.
+                        .padding(.leading, 10)
+                        .padding(.top, 8)
+                        .ignoresSafeArea(edges: .top)
+                }
                 .toolbar(removing: .sidebarToggle)
                 // After the toolbar modifier, or it is not read — as on the
                 // library's sidebar.
@@ -183,9 +195,37 @@ private struct UnifiedToolbar: NSViewRepresentable {
         }
 
         func apply() {
-            guard let window, window.toolbarStyle != .unified else { return }
-            window.toolbarStyle = .unified
+            guard let window else { return }
+            if window.toolbarStyle != .unified { window.toolbarStyle = .unified }
+            // No traffic lights: Settings closes by the sidebar's ✕ (and
+            // ⌘W), and was never to be minimized or zoomed. Hidden, not
+            // removed — `performClose` wants a close button to exist.
+            for kind in [NSWindow.ButtonType.closeButton, .miniaturizeButton, .zoomButton] {
+                window.standardWindowButton(kind)?.isHidden = true
+            }
         }
+    }
+}
+
+/// Settings' way out, where the traffic lights were, over the search
+/// field: a ✕ on a disc of glass as high as the arrows' capsule in the
+/// toolbar beside it — 36 points, measured off a capture — and on its
+/// centre line.
+private struct SettingsCloseButton: View {
+    var body: some View {
+        Button {
+            NSApp.sendAction(#selector(NSWindow.performClose(_:)), to: nil, from: nil)
+        } label: {
+            Image(systemName: "xmark")
+                .font(.system(size: 13, weight: .semibold))
+                .foregroundStyle(Color.primary.opacity(0.75))
+                .frame(width: 36, height: 36)
+                .contentShape(Circle())
+        }
+        .buttonStyle(.plain)
+        .glassDisc()
+        .help("Close")
+        .accessibilityLabel("Close")
     }
 }
 
@@ -291,8 +331,8 @@ private struct SettingsSidebar: View {
     }
 }
 
-/// The sidebar's search: the library's magnifier, what is typed, and a ✕
-/// once there is something to clear. Return opens the first thing found;
+/// The sidebar's search, a flat capsule: the library's magnifier, what
+/// is typed, and a ✕ once there is something to clear. Return opens the first thing found;
 /// Esc clears.
 private struct SettingsSearchField: View {
     @Binding var query: String
@@ -320,10 +360,11 @@ private struct SettingsSearchField: View {
                 .accessibilityLabel("Clear")
             }
         }
-        .padding(.horizontal, 8)
+        .padding(.horizontal, 10)
         .frame(height: 30)
-        .background(Color.primary.opacity(0.06),
-                    in: RoundedRectangle(cornerRadius: 9, style: .continuous))
+        // Flat: a capsule of the ink at six parts in a hundred. It was
+        // glass for an afternoon, under the ✕ that is.
+        .background(Color.primary.opacity(0.06), in: Capsule())
     }
 }
 
@@ -1542,6 +1583,27 @@ private struct MeetingsTab: View {
                      : "Needs the Accessibility permission, in Settings ▸ General. Who is on a "
                         + "call and who is speaking are read from the call's window: Zoom, "
                         + "Google Meet in a browser, a Slack huddle.")
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+                Toggle("Read who is on the call from pictures of its window", isOn: Binding(
+                    get: { settings.readsCallScreen },
+                    set: {
+                        coordinator.settingsStore.settings.readsCallScreen = $0
+                        // The system's prompt, the first time; after that
+                        // it is granted in System Settings and nowhere else.
+                        if $0, !CallScreenReader.isAllowed, !CallScreenReader.requestAccess() {
+                            CallScreenReader.openPrivacySettings()
+                        }
+                    }))
+                Text(!settings.readsCallScreen || CallScreenReader.isAllowed
+                     ? "While a meeting records, whenever Zoom, a Slack huddle or a call in a "
+                        + "browser comes to the front, a picture of its window is read for the "
+                        + "names of those invited, and the summary's Participants says who of "
+                        + "those who accepted was on the call. The picture is read on this Mac "
+                        + "and never kept."
+                     : "Needs the Screen Recording permission, in System Settings ▸ Privacy & "
+                        + "Security ▸ Screen & System Audio Recording, and Clio opened again "
+                        + "after it is granted.")
                     .font(.callout)
                     .foregroundStyle(.secondary)
             } footer: {

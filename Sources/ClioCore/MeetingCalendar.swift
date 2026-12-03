@@ -338,7 +338,8 @@ public final class MeetingCalendar {
             return MeetingAttendee(name: shown,
                                    declined: participant.participantStatus == .declined,
                                    email: email.contains("@") ? email : nil,
-                                   isMe: participant.isCurrentUser)
+                                   isMe: participant.isCurrentUser,
+                                   accepted: participant.participantStatus == .accepted)
         }
         let declinedByMe = participants.contains {
             $0.isCurrentUser && $0.participantStatus == .declined

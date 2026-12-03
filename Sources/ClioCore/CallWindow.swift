@@ -92,6 +92,9 @@ public enum ZoomWindowText {
         return lower.contains("audio muted") || lower.contains("audio unmuted")
             || lower == "video on" || lower == "video off" || lower == "active speaker"
             || lower == "no audio" || lower.hasPrefix("audio not connected")
+            // Seen on a real call (3 Dec 2026), on someone still joining:
+            // "Jessica Thornhill, No audio connected".
+            || lower == "no audio connected"
     }
 
     /// The tags Zoom puts in brackets after a name in the participants
@@ -104,6 +107,12 @@ public enum ZoomWindowText {
     public static func row(_ text: String) -> (name: String, isMe: Bool)? {
         var name = text.trimmingCharacters(in: .whitespaces)
         var isMe = false
+        // A row may say its state as a tile does — "Jessica Thornhill, No
+        // audio connected" was read as a second person of that whole name.
+        let parts = name.components(separatedBy: ",").map { $0.trimmingCharacters(in: .whitespaces) }
+        if let first = parts.firstIndex(where: isState), first > 0 {
+            name = parts[..<first].joined(separator: ", ")
+        }
         while name.hasSuffix(")"), let open = name.lastIndex(of: "(") {
             let inside = name[name.index(after: open)..<name.index(before: name.endIndex)]
             let found = inside.split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces).lowercased() }
@@ -163,6 +172,9 @@ public enum ZoomWindowText {
     /// and is none of the words Zoom's own buttons and panels carry.
     static func isName(_ name: String) -> Bool {
         guard !name.isEmpty, name.count <= 60, name.contains(where: \.isLetter) else { return false }
+        // Something said, not someone: a chat message under the same
+        // outline came back as a participant called "ok, ready!".
+        guard !name.contains(where: { "!?".contains($0) }) else { return false }
         let lower = name.lowercased()
         let controls = ["participants", "mute", "unmute", "video", "share", "chat", "reactions",
                         "record", "leave", "end", "invite", "more", "search", "waiting room",

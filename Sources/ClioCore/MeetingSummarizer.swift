@@ -64,9 +64,13 @@ public enum MeetingSummarizer {
         and fill them in from the transcript.
 
         Format, in Markdown:
+        - When you are given a list headed "Participants", begin with a \
+        "### Participants" heading and that list under it, copied as it is: \
+        the same people in the same order, the same words after each name, \
+        and nobody added or left out. With no such list, no such heading.
         - A "### " heading per topic, named after what was actually discussed \
         (never "Discussion" or "Key points").
-        - At most eight headings: related points go under one, and nobody's \
+        - At most eight headings besides Participants: related points go under one, and nobody's \
         comments get a heading of their own.
         - Short factual bullets under each heading, six at most: what was \
         shown or proposed, what was decided, what is still open. Where it \
@@ -128,8 +132,33 @@ public enum MeetingSummarizer {
         if Task.isCancelled { return nil }
         let prompt = finalPrompt(about: details(of: record), notes: record.notes,
                                  material: material, label: label, limit: limit)
-        return await respond(model, instructions: Self.instructions(custom: instructions),
-                             prompt: prompt)
+        guard let answer = await respond(model, instructions: Self.instructions(custom: instructions),
+                                         prompt: prompt) else { return nil }
+        return withParticipants(answer, participants(of: record))
+    }
+
+    /// The summary with the participants at its head, exactly as listed.
+    /// The model is asked for this and cannot be left to it: told to copy
+    /// two lines, Gemma 3 12B wrote eight — everyone the transcript
+    /// mentions, two of them misheard words ("Ajin", "Magent"). Whatever
+    /// it wrote under a Participants heading is taken out and the list
+    /// put first. Nothing changes when there is no list.
+    static func withParticipants(_ summary: String, _ listed: [String]) -> String {
+        guard !listed.isEmpty else { return summary }
+        var kept: [String] = []
+        var skipping = false
+        for line in summary.components(separatedBy: "\n") {
+            let text = line.trimmingCharacters(in: .whitespaces)
+            if text.hasPrefix("#") {
+                let name = text.drop(while: { $0 == "#" }).trimmingCharacters(in: .whitespaces)
+                    .trimmingCharacters(in: CharacterSet(charactersIn: "*_:")).lowercased()
+                skipping = name == "participants" || name == "attendees"
+            }
+            if !skipping { kept.append(line) }
+        }
+        let body = kept.joined(separator: "\n").trimmingCharacters(in: .whitespacesAndNewlines)
+        let head = "### Participants\n" + listed.map { "- " + $0 }.joined(separator: "\n")
+        return body.isEmpty ? head : head + "\n\n" + body
     }
 
     // MARK: A title
@@ -209,7 +238,81 @@ public enum MeetingSummarizer {
         if let me = record.attendees.first(where: { $0.isMe && !$0.declined })?.personName {
             lines.append("\"Me\" in the transcript is \(me).")
         }
+        let listed = participants(of: record)
+        if !listed.isEmpty {
+            lines.append("")
+            lines.append(participantsHeading)
+            lines += listed.map { "- " + $0 }
+        }
         return lines.joined(separator: "\n")
+    }
+
+    /// What heads the participants in the prompt: what to do with them,
+    /// said here as well as in the instructions, which the user may have
+    /// replaced with their own.
+    static let participantsHeading = "Participants. The summary begins with a "
+        + "\"### Participants\" heading and this list under it, copied as it is:"
+
+    /// The most people listed: a company-wide invitation is not a list of
+    /// who took part.
+    static let participantsLimit = 30
+
+    /// Who took part, a line each, for the head of the summary: those who
+    /// said yes to the invitation, by the calendar, and whoever records;
+    /// and, where the call's own window was read or pictured, anyone else
+    /// invited who was seen on it — someone who had not answered, or had
+    /// said no and came. With that evidence each line says which it was;
+    /// without it a line is a name. Empty when it would be nobody, or
+    /// only whoever records.
+    ///
+    /// Only people the invitation has: what the call's window was read as
+    /// showing has had a status line and a chat message among its names
+    /// ("Jessica Thornhill, No audio connected", "ok, ready!").
+    static func participants(of record: MeetingRecord) -> [String] {
+        let seen = record.seen.map(SpeakerRoster.tokens).filter { !$0.isEmpty }
+        let joined = record.joined.map { SpeakerRoster.tokens($0.name) }.filter { !$0.isEmpty }
+        let evidence = !seen.isEmpty || !joined.isEmpty
+        // A calendar that gives no answers, or a file from before they
+        // were kept: then nobody "had not accepted".
+        let answered = record.attendees.contains { $0.accepted && !$0.isMe }
+        var lines: [String] = []
+        var listed: [Set<String>] = []
+        var others = 0
+        for attendee in record.attendees {
+            guard let name = attendee.personName else { continue }
+            let words = SpeakerRoster.tokens(name)
+            guard !words.isEmpty, !listed.contains(words) else { continue }
+            // The window's name for someone may be longer than theirs —
+            // "Pedraum Pardehpoosh" for an invitation that has an address
+            // and so only "Pedraum" — or shorter. One letter is nobody.
+            let onCall = attendee.isMe || seen.contains(words) || joined.contains { theirs in
+                guard words.count > 1 || (words.first?.count ?? 0) >= 3 else { return theirs == words }
+                return words.isSubset(of: theirs)
+                    || (theirs.isSubset(of: words) && theirs.contains { $0.count >= 3 })
+            }
+            guard onCall || (attendee.accepted && !attendee.declined) else { continue }
+            listed.append(words)
+            if !attendee.isMe { others += 1 }
+            guard evidence else {
+                lines.append(name)
+                continue
+            }
+            if !onCall {
+                lines.append("\(name) — accepted, not seen on the call")
+            } else if attendee.declined {
+                lines.append("\(name) — on the call, had declined")
+            } else if attendee.accepted || attendee.isMe || !answered {
+                lines.append("\(name) — on the call")
+            } else {
+                lines.append("\(name) — on the call, had not accepted")
+            }
+        }
+        guard others > 0 else { return [] }
+        if lines.count > participantsLimit {
+            let more = lines.count - participantsLimit
+            lines = Array(lines.prefix(participantsLimit)) + ["and \(more) more"]
+        }
+        return lines
     }
 
     /// The least of the user's notes that goes in, whatever the model: they
