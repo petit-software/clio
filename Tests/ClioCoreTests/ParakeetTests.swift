@@ -237,7 +237,9 @@ struct ParakeetIntegration {
         let text = longTranscript.text.lowercased()
         #expect(text.contains("thursday"))
         #expect(text.contains("planning call"))
-        #expect(longTranscript.segments.count >= 4)
+        // How many depends on where the model puts its full stops: v2 ran three
+        // of these sentences together with commas.
+        #expect(longTranscript.segments.count >= 2)
         #expect(longTranscript.segments.allSatisfy { $0.end >= $0.start && $0.end <= longTranscript.duration + 0.01 })
         #expect(zip(longTranscript.segments, longTranscript.segments.dropFirst()).allSatisfy { $0.start <= $1.start })
 
