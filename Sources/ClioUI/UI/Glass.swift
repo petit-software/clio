@@ -248,12 +248,27 @@ extension View {
     /// The fade under a page's toolbar. The title bar is transparent — its
     /// own backdrop is a hard-edged band nothing can soften — so this is
     /// what keeps the title readable over the text passing under it.
-    func pageTopFade() -> some View {
-        overlay(alignment: .top) {
-            EdgeFade(edge: .top)
-                .frame(height: 96)
-                .ignoresSafeArea(edges: .top)
-        }
+    ///
+    /// It is there only once the page has scrolled, coming in over the
+    /// first points of it: with the page at its top there is nothing under
+    /// the title, and the fade lay over the page's first lines instead.
+    /// Put on the page's scroll view; it brings the page's thin scroll bar
+    /// with it, since both follow the same scroll view.
+    func pageTopFade() -> some View { modifier(PageTopFade()) }
+}
+
+private struct PageTopFade: ViewModifier {
+    @State private var scrolled: CGFloat = 0
+
+    func body(content: Content) -> some View {
+        content
+            .overlay(alignment: .top) {
+                EdgeFade(edge: .top)
+                    .frame(height: 96)
+                    .ignoresSafeArea(edges: .top)
+                    .opacity(scrolled)
+            }
+            .thinScrollers { scrolled = $0 }
     }
 }
 

@@ -44,15 +44,34 @@ final class ThinScroller: NSScroller {
 /// not on the scroll view: a page's runs under the sidebar on macOS 26 and
 /// spans the window.
 struct ThinScrollers: NSViewRepresentable {
+    /// Told how far the scroll view is from its top, as 0 to 1 over the
+    /// first `Installer.fadeDistance` points — what a fade over the top
+    /// edge is drawn at, so it is not there until something is under it.
+    var onScroll: ((CGFloat) -> Void)?
+
     func makeNSView(context: Context) -> Installer { Installer() }
-    func updateNSView(_ view: Installer, context: Context) { view.install() }
+    func updateNSView(_ view: Installer, context: Context) {
+        view.onScroll = onScroll
+        view.install()
+    }
 
     final class Installer: NSView {
+        /// How far a page scrolls before the fade over its top is whole.
+        static let fadeDistance: CGFloat = 24
+
+        var onScroll: ((CGFloat) -> Void)?
         private weak var tracked: NSScrollView?
+        private var scrollObserver: NSObjectProtocol?
+        private var reported: CGFloat = -1
 
         override func viewDidMoveToWindow() {
             super.viewDidMoveToWindow()
-            guard window != nil else { return }
+            guard window != nil else {
+                if let scrollObserver { NotificationCenter.default.removeObserver(scrollObserver) }
+                scrollObserver = nil
+                tracked = nil
+                return
+            }
             // The scroll view is in place a turn of the run loop after we are.
             DispatchQueue.main.async { [weak self] in self?.install() }
         }
@@ -75,6 +94,7 @@ struct ThinScrollers: NSViewRepresentable {
                         options: [.mouseEnteredAndExited, .activeInActiveApp, .inVisibleRect],
                         owner: self, userInfo: nil))
                 }
+                observeScrolling(of: scrollView)
             }
             #if DEBUG
             // CLIO_SCROLLER_SHOW=1: the bars on screen, every scroll view in
@@ -88,6 +108,43 @@ struct ThinScrollers: NSViewRepresentable {
                 }
             }
             #endif
+        }
+
+        /// The clip view's bounds move as it scrolls, and as what it shows
+        /// is replaced — another day, another pane — and goes back to the top.
+        private func observeScrolling(of scrollView: NSScrollView) {
+            if let scrollObserver { NotificationCenter.default.removeObserver(scrollObserver) }
+            let clip = scrollView.contentView
+            clip.postsBoundsChangedNotifications = true
+            scrollObserver = NotificationCenter.default.addObserver(
+                forName: NSView.boundsDidChangeNotification, object: clip, queue: .main
+            ) { [weak self] _ in
+                MainActor.assumeIsolated { self?.reportScroll() }
+            }
+            reported = -1
+            reportScroll()
+        }
+
+        private func reportScroll() {
+            guard let onScroll, let clip = tracked?.contentView else { return }
+            // At rest the clip's origin is minus its top inset — the room
+            // the toolbar or the sidebar's head takes.
+            let offset = clip.bounds.origin.y + clip.contentInsets.top
+            let progress = min(max(offset / Self.fadeDistance, 0), 1)
+            #if DEBUG
+            if ProcessInfo.processInfo.environment["CLIO_SCROLLER_LOG"] != nil {
+                FileHandle.standardError.write(Data("[scroller] \(type(of: tracked!)) origin \(clip.bounds.origin.y) inset \(clip.contentInsets.top) → \(progress) (was \(reported), heard: \(onScroll != nil))\n".utf8))
+            }
+            #endif
+            guard progress != reported else { return }
+            reported = progress
+            // A turn later, and whatever it is by then: the clip moves
+            // inside SwiftUI's own updates too — a pane replaced, a day
+            // changed — and state set during one is dropped.
+            DispatchQueue.main.async { [weak self] in
+                guard let self, let onScroll = self.onScroll else { return }
+                onScroll(self.reported)
+            }
         }
 
         override func mouseEntered(with event: NSEvent) {
@@ -140,7 +197,10 @@ struct ThinScrollers: NSViewRepresentable {
 
 extension View {
     /// This list's or page's scroll bar, as `ThinScroller` draws it.
-    func thinScrollers() -> some View { background(ThinScrollers()) }
+    /// `onScroll` hears how far it is from its top, 0 to 1.
+    func thinScrollers(onScroll: ((CGFloat) -> Void)? = nil) -> some View {
+        background(ThinScrollers(onScroll: onScroll))
+    }
 }
 
 /// A page's margins grow with the window: past `wideWidth`, the room under
@@ -149,7 +209,7 @@ extension View {
 /// panes' own paddings — 12 under the toolbar and 28 to the text — so a
 /// narrow page is exactly as it was.
 struct PageMargins: ViewModifier {
-    static let wideWidth: CGFloat = 520
+    static let wideWidth: CGFloat = 800
     /// Three more of each: 12 → 48 under the toolbar, 28 → 112 at the sides.
     static let extraTop: CGFloat = 36
     static let extraHorizontal: CGFloat = 84

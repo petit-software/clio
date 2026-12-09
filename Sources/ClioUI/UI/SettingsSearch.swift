@@ -101,6 +101,7 @@ struct SettingsOption: Identifiable, Equatable {
             ("Save notes to", "folder location markdown documents"),
             ("Keep meeting audio", "recording m4a delete days"),
             ("Offer to take notes when a call starts", "detect zoom teams card"),
+            ("Merge the same event from several calendars", "duplicate calendar events twice unmerge hidden hide"),
             ("Read names from the call window", "zoom google meet slack huddle browser speakers participants who spoke accessibility"),
             ("Read who is on the call from pictures of its window", "screenshot screen recording participants accepted zoom slack huddle browser google meet attendance"),
             ("Write a summary when the meeting ends", "summarize automatically"),

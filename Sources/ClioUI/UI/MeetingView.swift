@@ -23,6 +23,7 @@ struct MeetingView: View {
     /// Counted up when the meeting stops, for the editor: see `finishLine`.
     @State private var finishedLines = 0
     @State private var titleSave: Task<Void, Never>?
+    @State private var confirmingDiscard = false
     /// The audio kept of this meeting, once it has stopped: the page that
     /// recorded it is the first place anyone looks for it.
     @State private var player = MeetingPlayer()
@@ -57,7 +58,6 @@ struct MeetingView: View {
             }
             .nativeTopEdge()
             .pageTopFade()
-            .thinScrollers()
             // The newest line, as it arrives, while the transcript is showing.
             .onChange(of: meeting.record.lines.count) { _, _ in
                 guard pane == .transcript else { return }
@@ -305,6 +305,25 @@ struct MeetingView: View {
                             coordinator.copy(link.absoluteString, as: "Meeting URL")
                         }
                     }
+                    Divider()
+                    // Started by mistake: stopped, and gone. Not while it
+                    // is finishing — the summary is on its way by then.
+                    Button("Discard Progress", systemImage: "arrow.uturn.backward", role: .destructive) {
+                        confirmingDiscard = true
+                    }
+                    .disabled(!(meeting.isActive || meeting.phase == .finished))
+                }
+                .confirmationDialog("Discard progress on “\(meeting.record.title)”?",
+                                    isPresented: $confirmingDiscard) {
+                    Button("Discard Progress", role: .destructive) {
+                        notesSave?.cancel()
+                        titleSave?.cancel()
+                        coordinator.discardMeeting()
+                    }
+                } message: {
+                    Text(coordinator.meetingNotesBefore == nil
+                         ? "The recording stops, and its notes, transcript and audio are removed: it is as if notes were never taken. They go to the Trash."
+                         : "The recording stops, and its transcript, audio and what was written since it began are removed. The notes are as they were before.")
                 }
 
                 if meeting.phase == .finished, let url = meeting.fileURL {

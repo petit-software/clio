@@ -51,7 +51,7 @@ One meeting, end to end.
 | 9 | the folder is the library: every file read back, watched, searchable, edited in place | `ClioCore/MeetingLibrary`, `ClioUI/UI/LibraryView` |
 | 9½ | a recording made elsewhere, dropped on the window or chosen from File ▸ Import Recording… (the menu bar Clio has while its window is open; the status menu only shows one running, and stops it), is put through a session of its own — the file as the call's side, a clock that runs as fast as it is read — and comes out a meeting like any other | `ClioCore/MeetingImport`, `ClioUI/AppCoordinator+Import` |
 | 9¾ | with Settings ▸ Meetings ▸ Other apps on: an MCP server on 127.0.0.1 answers three read-only tools — find meetings, read one, read its transcript; and `clio://` links open a meeting, a search, or start notes | `ClioCore/MCPServer` (`MCPProtocol`), `MeetingTools` (`AppLink`), `ClioUI/AppCoordinator+Sharing` |
-| 10 | the sidebar is a day: its calendar events with their notes — the ones that name the event, by its id or the server's name for it, then the ones called what it is called, then the ones begun while it was on; a note's ⋯ gives it to an event by hand — then other notes, then dictations; search spans every day | `ClioCore/DayAgenda`, `MeetingCalendar.events(on:)`, `CommandPalette` (`EventPick`) |
+| 10 | the sidebar is a day: its calendar events with their notes — the ones that name the event, by its id or the server's name for it, then the ones called what it is called, then the ones begun while it was on; a note's ⋯ gives it to an event by hand — then other notes, then dictations, then the events hidden from the day, closed; a meeting on several calendars is one row; search spans every day | `ClioCore/DayAgenda`, `MeetingCalendar.events(on:)`, `CommandPalette` (`EventPick`) |
 
 ## The day
 
@@ -79,7 +79,7 @@ document. Clio has a Dock icon only while it is open.
 ## Three targets, and why
 
 - **`ClioCore`** — no SwiftUI. Everything with real logic, so it is testable
-  without standing up an app. All 337 tests live here.
+  without standing up an app. All 341 tests live here.
 - **`ClioUI`** — every view, plus `AppCoordinator`. A **library**, not part of
   the executable, because Xcode renders `#Preview` dependably in a library and
   flakily in an executable. That is the only reason it exists.
@@ -89,7 +89,7 @@ document. Clio has a Dock icon only while it is open.
 
 ```sh
 swift build
-swift test                                  # 337 tests, 44 suites, no network (one of them over HTTP, on the loopback address)
+swift test                                  # 341 tests, 44 suites, no network (one of them over HTTP, on the loopback address)
 ./scripts/build-app.sh                      # Clio.app, Developer ID signed
 ./scripts/release.sh                        # notarized, stapled DMG in dist/
 ./scripts/generate-appcast.sh               # signs it, writes dist/appcast.xml
@@ -154,9 +154,10 @@ CLIO_PALETTE_SHOW=pricing CLIO_LIBRARY_SHOW=1 swift run Clio   # the search pale
 CLIO_TOAST_SHOW=undo CLIO_LIBRARY_SHOW=1 swift run Clio    # the window's toast, kept up a minute: =undo the one with Undo, =click presses that Undo and exits 0 if it was heard, anything else "Summary copied"
 CLIO_CHAT_SHOW=sample CLIO_LIBRARY_SHOW=1 swift run Clio   # the chat about a meeting, open as its sidebar: =sample a made-up exchange, =long one long enough to scroll, =1 empty, anything else asked of the model Settings names and the answer printed; with CLIO_LIBRARY_WIDTH=800 the window widens itself for the sidebar
 CLIO_ASSIGN_SHOW=1 CLIO_LIBRARY_SHOW=1 swift run Clio      # the ⋯'s Add to Calendar Event…: the palette on the day's events; =lunch gives the notes to the event with that in its name and prints the file's event lines
+CLIO_HIDDEN_SHOW=1 CLIO_LIBRARY_SHOW=1 swift run Clio      # …with the sidebar's Hidden section open: the sample day has one hidden event, and one meeting on two calendars
 CLIO_SIDEBAR_HIDE=1 CLIO_LIBRARY_SHOW=empty swift run Clio  # …with the sidebar hidden: the empty page has Take Notes then
 CLIO_LIBRARY_HEIGHT=460 CLIO_LIBRARY_SHOW=1 swift run Clio   # …in a short window, so the sidebar scrolls under its foot
-CLIO_LIBRARY_WIDTH=1240 CLIO_LIBRARY_SHOW=1 swift run Clio  # …wide, so the page takes its wide margins (the breakpoint is 520 pt of page)
+CLIO_LIBRARY_WIDTH=1240 CLIO_LIBRARY_SHOW=1 swift run Clio  # …wide, so the page takes its wide margins (the breakpoint is 800 pt of page)
 CLIO_SCROLLER_SHOW=1 CLIO_LIBRARY_HEIGHT=460 CLIO_LIBRARY_SHOW=1 swift run Clio   # the sidebar scrolled a little, its scroll bar kept on screen
 CLIO_REFRESH_SHOW=1 CLIO_LIBRARY_SHOW=1 swift run Clio     # the sidebar's Refresh kept on screen: it shows only under the pointer
 CLIO_MEETING_PANE=transcript CLIO_SCROLLER_SHOW=1 CLIO_LIBRARY_WIDTH=1100 CLIO_LIBRARY_SHOW=1 swift run Clio   # a long page scrolled under the toolbar, for its fade
@@ -524,6 +525,36 @@ material is never clear, and over an empty page it drew a grey band
 (#F8F8F8 on white) where nothing was fading. A page without it puts the
 title on the text.
 
+**A fade over a top edge is there only once something has scrolled.**
+The sidebar's under the date and every page's under the toolbar lay over
+the first rows and lines with the list at its top. `ThinScrollers` already
+finds the scroll view; it now listens to its clip view and says how far it
+is from the top, 0 to 1 over 24 points (`thinScrollers(onScroll:)`), and
+the fades are drawn at that — `pageTopFade` brings the page's scroller
+with it for this. Said a turn of the run loop later: the clip also moves
+inside SwiftUI's own updates, and state set during one is dropped — the
+first capture of a scrolled page had no fade at all. At rest the clip's
+origin is minus its top inset (52 on a page, 106 on the sidebar).
+
+**The same meeting on two calendars is one row, and the day is where that
+is decided.** `DayAgenda.make` merges events with one name (trimmed, case
+ignored) and the same start and end — the copy with a link leads, then the
+one with more people — before notes are matched, so notes naming either
+copy are the row's. The row's icon is a gradient through each calendar's
+colour. On by default (Settings ▸ Meetings, `mergesSameEvents`); a row's
+menu and its page's ⋯ take one apart, remembered by name
+(`unmergedEvents`), so a weekly meeting stays apart, and the same menu on
+either copy merges them again. Hide from Calendar puts an event under
+Hidden, the sidebar's last section, closed at every launch; it is
+remembered by the server's name for it less its `/RID=…`
+(`DayAgenda.hideKey`), so a repeating event is hidden every time — that
+Google's key ends so is from one report, and other servers' have not been
+looked at: there, hiding hides whatever shares the key. A hidden event's
+notes are matched to it and then let go, under Notes — never out of sight,
+and never handed to the event beside it. Only the library's day is
+changed: the day view's card, the menu and the call cards show a hidden
+event as before.
+
 **The window's glyphs are SVGs, not symbols.** `LibraryIcon` draws them
 from Resources/Icon/Library — copy, ⋯, sidebar, chevrons, the rows'
 calendar and transcript, the notes' to-dos — as `SettingsIcon` does for the
@@ -591,6 +622,18 @@ and fades out as a filled check in a circle grows in where it was, in Take
 Notes' lime with the check black, and they change back the same way a
 moment later (`CopyButton`, `CLIO_COPY_SHOW` to see it held) — the eye is
 already on it.
+
+**Discard Progress takes notes back to the event, and the session must
+stop writing.** A document's ⋯ has it for notes taken for a calendar event,
+the live meeting's ⋯ always; both ask first. The file and its audio go to
+the Trash, the event is picked again with no notes, and the toast has Undo
+(`AppCoordinator.discardProgress`, `discardMeeting`). A meeting being
+recorded is stopped as `abandon` stops it — nothing more transcribed, no
+audio kept, no summary — and then `MeetingSession.discard` makes `save` do
+nothing: the page saves its notes a beat after the last key and a chunk
+lands when the model is done with it, and either would write the file
+back. Notes a recording was started into (`meetingNotesBefore`) are
+written again as they were before Record.
 
 **A chat is one prompt per question.** The summary models answer a
 prompt and remember nothing, so `MeetingChat` sends the meeting again
@@ -682,7 +725,15 @@ chat, a band under the panel that read as its shadow. `LibraryView` gives
 the detail `windowBackgroundColor`. Found by sampling pixels of a capture;
 by eye it was a shadow.
 
-**A page's margins have one breakpoint.** Past 520 points of page,
+**The line between the sidebar and the page is Clio's own.** A point
+wide, in the system's separator colour (stronger ones were tried and
+taken back), laid over the
+whole split view at the sidebar's trailing edge (`sidebarEdge`, measured
+in the window) — on the system's divider, so there is one line — top to
+bottom of the window, taking no clicks. Looked at in both appearances on
+the sample window; not watched while the sidebar hides, or dragged.
+
+**A page's margins have one breakpoint.** Past 800 points of page,
 `PageMargins` adds three more of each: 12 → 48 under the toolbar, 28 → 112
 at the sides. Narrower, nothing is added, so the panes' own paddings are
 still the whole story. `CLIO_LIBRARY_WIDTH` shows either side of it.
@@ -1408,6 +1459,13 @@ Not verified, and worth knowing:
   looked at. The picker has been opened and has moved notes on the sample
   library (`CLIO_ASSIGN_SHOW`); the menu item has not been clicked, nor
   used on a real calendar.
+- **merging and hiding, by hand and on a real calendar.** The agenda is
+  tested on values; the merged row's gradient, the Hidden section open
+  and closed, and the fades at rest and scrolled have been looked at on
+  the sample day. Nobody has clicked the Hidden title, picked Unmerge,
+  Merge, Hide or Show from a menu, pressed a toast's Undo for them, or
+  switched the Settings toggle — nothing here can — and no real calendar
+  with a meeting on two accounts has been shown.
 - **focus in the library window, by hand.** A still of the window shows
   no ring; nobody has pressed Tab in it, toggled the sidebar and looked,
   or dragged the window down to its 780 points.
@@ -1432,6 +1490,10 @@ Not verified, and worth knowing:
   are tested underneath. Nobody has picked Copy from a ⋯ or an address from the participants' menu, pressed Undo,
   watched five seconds run out, or pressed the foot's Copy and seen the
   check — nothing here can click them.
+- **Discard Progress, by hand.** The session writing nothing after it is
+  tested (`MeetingTests`); the menu items, the two confirmations, the
+  event picked again afterwards, Undo, and a recording discarded while a
+  real microphone runs have not been clicked or watched.
 - **the chat, by hand.** The panel has been looked at, the title cut short
   beside it and the window widening itself from 800 points, and a question
   asked through the tool; its ✕ and the window going back when the chat

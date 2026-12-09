@@ -105,6 +105,14 @@ public struct Settings: Codable, Equatable, Sendable {
     public var mcpPort: Int = Int(MCPServer.defaultPort)
     /// Offer to take notes when a call starts during a calendar event.
     public var meetingDetection: Bool = true
+    /// Show a meeting that is on two calendars — same name, same times —
+    /// once in the library's day. On until turned off.
+    public var mergesSameEvents: Bool = true
+    /// The meetings taken apart again by hand: `DayAgenda.mergeKey`s.
+    public var unmergedEvents: [String] = []
+    /// The events kept out of the day's Calendar section, under Hidden:
+    /// `DayAgenda.hideKey`s.
+    public var hiddenEvents: [String] = []
     /// Read who is on a call, and who is speaking, from the call app's own
     /// window, for the names in the transcript. Zoom's desktop app.
     public var readsCallWindow: Bool = true
@@ -225,6 +233,9 @@ public struct Settings: Codable, Equatable, Sendable {
         mcpPort = read(.mcpPort, defaults.mcpPort)
         summaryModelID = readOptional(.summaryModelID, String.self)
         meetingDetection = read(.meetingDetection, defaults.meetingDetection)
+        mergesSameEvents = read(.mergesSameEvents, defaults.mergesSameEvents)
+        unmergedEvents = read(.unmergedEvents, defaults.unmergedEvents)
+        hiddenEvents = read(.hiddenEvents, defaults.hiddenEvents)
         readsCallWindow = read(.readsCallWindow, defaults.readsCallWindow)
         readsCallScreen = read(.readsCallScreen, defaults.readsCallScreen)
 

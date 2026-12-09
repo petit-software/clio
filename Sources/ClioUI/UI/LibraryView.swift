@@ -187,6 +187,9 @@ struct LibraryView: View {
     /// toolbar where the system's was: SwiftUI hosts the system's as a view
     /// of its own, so its glyph cannot be swapped.
     @State private var columns: NavigationSplitViewVisibility = .all
+    /// The sidebar's trailing edge, in the window; 0 while it is hidden.
+    @State private var sidebarEdge: CGFloat = 0
+    private static let windowSpace = "library.window"
 
     private var library: MeetingLibrary? { coordinator.library }
 
@@ -204,7 +207,15 @@ struct LibraryView: View {
                 .onGeometryChange(for: CGFloat.self) { $0.size.width } action: {
                     coordinator.librarySidebarWidth = $0
                 }
-                .onDisappear { coordinator.librarySidebarWidth = 0 }
+                .onDisappear {
+                    coordinator.librarySidebarWidth = 0
+                    sidebarEdge = 0
+                }
+                // Where its trailing edge is in the window, for the line
+                // drawn down it; it slides with the sidebar as it hides.
+                .onGeometryChange(for: CGFloat.self) {
+                    $0.frame(in: .named(Self.windowSpace)).maxX
+                } action: { sidebarEdge = $0 }
                 .toolbar(removing: .sidebarToggle)
                 .toolbar {
                     // Over the sidebar, at its trailing edge, as the system's;
@@ -227,6 +238,23 @@ struct LibraryView: View {
                 // had the colour as a box around its words.
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .background(Color(nsColor: .windowBackgroundColor).ignoresSafeArea())
+        }
+        .coordinateSpace(.named(Self.windowSpace))
+        // The line between the sidebar and the page, Clio's own: a point
+        // wide, where the system's is a hairline, in the system's
+        // separator colour. Over the whole split view,
+        // on the divider itself, so the system's is under it and there is
+        // one line; top to bottom of the window, and never in the way of
+        // a drag on the divider.
+        .overlay(alignment: .topLeading) {
+            if sidebarEdge > 1 {
+                Rectangle()
+                    .fill(Color(nsColor: .separatorColor))
+                    .frame(width: 1)
+                    .offset(x: sidebarEdge)
+                    .ignoresSafeArea()
+                    .allowsHitTesting(false)
+            }
         }
         // A recording dropped anywhere on the window becomes a meeting.
         .onDrop(of: [.fileURL], isTargeted: nil) { providers in
@@ -366,6 +394,12 @@ struct LibraryView: View {
     }
 
     @State private var isOverSidebar = false
+    /// How far the sidebar's list has scrolled from its top, 0 to 1 over
+    /// the first points: the fade under the date is there only by then.
+    @State private var sidebarScrolled: CGFloat = 0
+    /// Whether the Hidden section shows its events. Closed at every
+    /// launch: they were hidden to be out of sight.
+    @State private var hiddenShown = ProcessInfo.processInfo.environment["CLIO_HIDDEN_SHOW"] != nil
 
     private var sidebar: some View {
         // No `selection:` — the list would draw its own, in the accent
@@ -378,7 +412,7 @@ struct LibraryView: View {
         // Rows fade under the foot's blur and the search field; the system
         // scroll bar through both read as a third control. `scrollIndicators`
         // does nothing to a List on macOS; this swaps the scroller.
-        .thinScrollers()
+        .thinScrollers { sidebarScrolled = $0 }
         // The same surface as the page: the sidebar material is covered by
         // the window's background colour, so the two halves are one sheet.
         .scrollContentBackground(.hidden)
@@ -489,10 +523,12 @@ struct LibraryView: View {
         .padding(.top, 4)
         .padding(.bottom, 10)
         // What scrolls under the date fades into the sidebar before it
-        // reaches it, as under the foot.
+        // reaches it, as under the foot — once something has: with the
+        // list at its top the fade lay over the first section's title.
         .background {
             EdgeFade(edge: .top)
                 .padding(.bottom, -28)
+                .opacity(sidebarScrolled)
         }
         // And over the date, up through the title bar, nothing at all:
         // the fade is solid only as far as the header's own top, and the
@@ -546,7 +582,14 @@ struct LibraryView: View {
     private var agenda: DayAgenda {
         DayAgenda.make(day: coordinator.libraryDay, events: dayEvents,
                        files: (library?.files ?? []).filter { $0.url != liveMeeting?.fileURL },
-                       dictations: coordinator.libraryDictations)
+                       dictations: coordinator.libraryDictations,
+                       options: coordinator.eventOptions)
+    }
+
+    /// The day's row for an event, whichever calendar's copy was asked for.
+    private func agendaEvent(_ id: String) -> DayAgenda.Event? {
+        let agenda = agenda
+        return (agenda.events + agenda.hidden).first { $0.all.contains { $0.id == id } }
     }
 
     /// A section's title, 12pt in from the edge.
@@ -596,7 +639,11 @@ struct LibraryView: View {
                         }
                     }
                     .contextMenu {
-                        if let notes = item.notes { meetingMenu(notes.url) }
+                        EventMenuItems(item: item, coordinator: coordinator)
+                        if let notes = item.notes {
+                            Divider()
+                            meetingMenu(notes.url)
+                        }
                     }
                 }
             }
@@ -618,6 +665,43 @@ struct LibraryView: View {
                     dictationRow(entry)
                 }
             } header: { header("Dictations") }
+        }
+
+        // The events hidden from the day, last and closed: a title that
+        // opens them, as "Calendar" is the title over the rest.
+        if coordinator.libraryCalendarAccess == .granted, !agenda.hidden.isEmpty {
+            Section {
+                if hiddenShown {
+                    ForEach(agenda.hidden) { item in
+                        selectable(.event(item.id)) {
+                            EventRow(item: item, isToday: isToday, isHidden: true) {
+                                coordinator.join(item.event)
+                            }
+                        }
+                        .contextMenu { EventMenuItems(item: item, coordinator: coordinator) }
+                    }
+                }
+            } header: {
+                Button {
+                    withAnimation(.easeOut(duration: 0.18)) { hiddenShown.toggle() }
+                } label: {
+                    HStack(spacing: 5) {
+                        Text("Hidden")
+                        Text("\(agenda.hidden.count)")
+                            .foregroundStyle(.tertiary)
+                            .monospacedDigit()
+                        Chevron(icon: hiddenShown ? .chevronDown : .chevronForward, size: 8)
+                        Spacer(minLength: 0)
+                    }
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .focusable(false)
+                .padding(.leading, 12)
+                .help(hiddenShown ? "Close the hidden events" : "Show the events you hid")
+                .accessibilityLabel("Hidden events, \(agenda.hidden.count)")
+                .accessibilityValue(hiddenShown ? "Open" : "Closed")
+            }
         }
     }
 
@@ -668,6 +752,7 @@ struct LibraryView: View {
             + agenda.events.map(eventSelection)
             + agenda.otherNotes.map { .meeting($0.url) }
             + agenda.dictations.map { .dictation($0.id) }
+            + (hiddenShown ? agenda.hidden.map { .event($0.id) } : [])
     }
 
     private func step(_ by: Int) -> KeyPress.Result {
@@ -705,7 +790,8 @@ struct LibraryView: View {
         case .meeting(let url):
             if let library {
                 MeetingDocumentView(url: url, library: library, coordinator: coordinator,
-                                    selection: $coordinator.librarySelection)
+                                    selection: $coordinator.librarySelection,
+                                    event: agenda.events.first { $0.notes?.url == url })
                     .id(url)
             }
         case .dictation(let id):
@@ -717,8 +803,10 @@ struct LibraryView: View {
                 nothingSelected
             }
         case .event(let id):
-            if let event = dayEvents.first(where: { $0.id == id }) {
-                EventView(event: event, coordinator: coordinator,
+            if let item = agendaEvent(id) {
+                EventView(item: item,
+                          isHidden: agenda.hidden.contains { $0.id == item.id },
+                          coordinator: coordinator,
                           sidebarShown: columns != .detailOnly)
             } else {
                 nothingSelected
@@ -848,11 +936,11 @@ private struct MeetingRow: View {
 /// the titles line up whatever the symbol.
 private struct RowIcon: View {
     let icon: LibraryIcon
-    var color: Color = .secondary
+    var style: AnyShapeStyle = AnyShapeStyle(.secondary)
 
     var body: some View {
         Glyph(icon: icon, size: 16)
-            .foregroundStyle(color)
+            .foregroundStyle(style)
             .frame(width: 18)
             // On the title's line, centred on its capitals as a symbol
             // would be: a shape's baseline is otherwise its bottom edge.
@@ -865,9 +953,24 @@ private struct RowIcon: View {
 private struct EventRow: View {
     let item: DayAgenda.Event
     let isToday: Bool
+    /// One of the events under Hidden: the same row, fainter.
+    var isHidden = false
     let join: () -> Void
 
     private var event: MeetingEvent { item.event }
+
+    /// The calendar's colour — or, for a meeting that is on several, a
+    /// gradient through each of theirs, corner to corner.
+    private var iconStyle: AnyShapeStyle {
+        let colors = item.colors.map { Color(red: $0.red, green: $0.green, blue: $0.blue) }
+        switch colors.count {
+        case 0: return AnyShapeStyle(.secondary)
+        case 1: return AnyShapeStyle(colors[0])
+        default:
+            return AnyShapeStyle(LinearGradient(colors: colors, startPoint: .topLeading,
+                                                endPoint: .bottomTrailing))
+        }
+    }
     /// While the call is on and there is one to join — notes or not, so a
     /// dropped call can be rejoined from here.
     private var canJoin: Bool {
@@ -878,10 +981,8 @@ private struct EventRow: View {
         HStack(alignment: .firstTextBaseline, spacing: 8) {
             // The meeting icon, in the colour of the calendar it is on.
             // Here only; the page is not coloured.
-            RowIcon(icon: .calendar,
-                    color: event.calendarColor.map {
-                        Color(red: $0.red, green: $0.green, blue: $0.blue)
-                    } ?? .secondary)
+            RowIcon(icon: .calendar, style: iconStyle)
+                .help(item.isMerged ? "On \(item.all.count) calendars" : "")
             // The same shape as a meeting that happened: the title, then
             // the time under it, with what there is to say about it.
             VStack(alignment: .leading, spacing: 2) {
@@ -908,14 +1009,49 @@ private struct EventRow: View {
             }
         }
         .padding(.vertical, 3)
+        .opacity(isHidden ? 0.55 : 1)
+    }
+}
+
+/// What can be done to an event as the day shows it, for its row's menu
+/// and its page's ⋯: take a merged one apart or put it together again,
+/// hide it from the day or bring it back.
+struct EventMenuItems: View {
+    let item: DayAgenda.Event
+    var isHidden = false
+    let coordinator: AppCoordinator
+
+    private var hidden: Bool {
+        isHidden || item.all.contains {
+            coordinator.eventOptions.hidden.contains(DayAgenda.hideKey($0))
+        }
+    }
+
+    var body: some View {
+        if item.isMerged {
+            Button("Unmerge Events", systemImage: "square.split.2x1") {
+                coordinator.unmerge(item)
+            }
+        } else if item.hasTwins, coordinator.eventOptions.merges {
+            Button("Merge Events with This Name", systemImage: "square.on.square") {
+                coordinator.merge(item)
+            }
+        }
+        if hidden {
+            Button("Show in Calendar", systemImage: "eye") { coordinator.unhide(item) }
+        } else {
+            Button("Hide from Calendar", systemImage: "eye.slash") { coordinator.hide(item) }
+        }
     }
 }
 
 /// A calendar event with no notes: what it is, who is in it, and — while it
 /// is still to come — taking notes for it.
 private struct EventView: View {
-    let event: MeetingEvent
+    let item: DayAgenda.Event
+    var isHidden = false
     let coordinator: AppCoordinator
+    private var event: MeetingEvent { item.event }
     /// With the sidebar open its Take Notes is the window's one ink
     /// button, and the page's is grey beside it; with it hidden the
     /// page's is the only one there is, and takes the ink.
@@ -975,12 +1111,14 @@ private struct EventView: View {
             DocumentBar {
                 EmptyView()
             } trailing: {
-                if let url = event.joinURL {
-                    MoreMenu {
+                MoreMenu {
+                    if let url = event.joinURL {
                         Button("Copy Meeting URL", systemImage: "link") {
                             coordinator.copy(url.absoluteString, as: "Meeting URL")
                         }
+                        Divider()
                     }
+                    EventMenuItems(item: item, isHidden: isHidden, coordinator: coordinator)
                 }
             }
         }
@@ -1079,6 +1217,7 @@ struct MeetingDocumentView: View {
     @State private var pane: MeetingView.Pane = .summary
     @State private var save: Task<Void, Never>?
     @State private var confirmingTrash = false
+    @State private var confirmingDiscard = false
     /// Whether anything was edited since the last save. Only then is the
     /// file written: viewing a meeting must not rewrite it, and leaving one
     /// that was just trashed must not bring it back.
@@ -1093,8 +1232,13 @@ struct MeetingDocumentView: View {
     @State private var pageSpan: ClosedRange<CGFloat> = 0...10_000
     @Environment(\.pickEvent) private var pickEvent
 
+    /// The day's event these notes are under, if any: its ⋯ can take a
+    /// merged one apart, or hide it.
+    let event: DayAgenda.Event?
+
     init(url: URL, library: MeetingLibrary, coordinator: AppCoordinator,
-         selection: Binding<LibrarySelection?>) {
+         selection: Binding<LibrarySelection?>, event: DayAgenda.Event? = nil) {
+        self.event = event
         self.library = library
         self.coordinator = coordinator
         _selection = selection
@@ -1162,6 +1306,15 @@ struct MeetingDocumentView: View {
             }
         } message: {
             Text("Its notes, summary and transcript go with it. Finder can put it back.")
+        }
+        .confirmationDialog("Discard progress on “\(record?.title ?? "this meeting")”?",
+                            isPresented: $confirmingDiscard) {
+            Button("Discard Progress", role: .destructive) {
+                flush()
+                coordinator.discardProgress(at: url)
+            }
+        } message: {
+            Text("Its notes, summary, transcript and audio are removed, and the event is as it was before notes were taken. They go to the Trash.")
         }
     }
 
@@ -1364,7 +1517,6 @@ struct MeetingDocumentView: View {
         }
         .nativeTopEdge()
         .pageTopFade()
-        .thinScrollers()
         .navigationTitle(record.title)
         .toolbar {
             TitleItem {
@@ -1470,6 +1622,9 @@ struct MeetingDocumentView: View {
                         pickEvent?(EventPick(day: record.startDate, title: record.title) { assign($0) })
                     }
                     .disabled(pickEvent == nil)
+                    if let event {
+                        EventMenuItems(item: event, coordinator: coordinator)
+                    }
                     Divider()
                     // With the model Settings ▸ Model names now — so a
                     // meeting summarised by Apple's model can be done again
@@ -1482,6 +1637,12 @@ struct MeetingDocumentView: View {
                     }
                     .disabled(record.lines.isEmpty || isSummarizing || !coordinator.canSummarize)
                     Divider()
+                    // Notes begun by mistake: the event as it was.
+                    if coordinator.canDiscardProgress(of: record) {
+                        Button("Discard Progress", systemImage: "arrow.uturn.backward", role: .destructive) {
+                            confirmingDiscard = true
+                        }
+                    }
                     Button("Move to Trash", systemImage: "minus.circle.fill", role: .destructive) {
                         confirmingTrash = true
                     }
@@ -1580,7 +1741,6 @@ private struct DictationView: View {
         }
         .nativeTopEdge()
         .pageTopFade()
-        .thinScrollers()
         .navigationTitle("Dictation")
         .toolbar {
             TitleItem {

@@ -478,6 +478,20 @@ public final class MeetingSession {
         save()
     }
 
+    /// Whether the meeting was given up for good (`discard`): nothing is
+    /// written to its file from then on.
+    public private(set) var isDiscarded = false
+
+    /// Stops as `abandon` does and lets go of the file: begun by mistake,
+    /// and about to be taken away by whoever asked. Nothing of the session
+    /// writes after this — a page still open on it saves its notes a beat
+    /// after the last key, and a chunk on its way through the speech model
+    /// lands when it is done; either would put the file back.
+    public func discard() {
+        abandon()
+        isDiscarded = true
+    }
+
     // MARK: Editing
 
     public func setTitle(_ title: String) {
@@ -639,6 +653,7 @@ public final class MeetingSession {
     // MARK: Saving
 
     private func save() {
+        guard !isDiscarded else { return }
         do {
             fileURL = try MeetingMarkdown.write(record, to: folder, replacing: fileURL)
             saveProblem = nil

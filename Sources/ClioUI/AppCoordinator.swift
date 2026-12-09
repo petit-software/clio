@@ -70,6 +70,9 @@ public final class AppCoordinator {
     var libraryDictationsOverride: [TranscriptEntry]?
     /// Events for the CLIO_LIBRARY_SHOW tool, which has no calendar of its own.
     var libraryEventsOverride: [MeetingEvent]?
+    /// Events hidden in the tool's sample day, which must not be written
+    /// into the real settings.
+    var libraryHiddenOverride: Set<String> = []
     #endif
     /// Set from the moment a meeting is asked for until it exists. The
     /// calendar prompt sits between the two, and a second start in that gap
@@ -78,6 +81,10 @@ public final class AppCoordinator {
     var isStartingMeeting = false
     /// The call the meeting belongs to, so it can stop when the call does.
     var meetingCallApp: CallApp?
+    /// The notes the meeting was recorded into, as they were before it
+    /// began (`startMeeting(continuing:)`); nil for a meeting that made its
+    /// own. What Discard Progress puts back.
+    public internal(set) var meetingNotesBefore: MeetingRecord?
     /// Reads the call's window while the meeting records, for who is on
     /// the call and who speaks (`watchCallWindow`).
     var callWindowWatcher: CallWindowWatcher?

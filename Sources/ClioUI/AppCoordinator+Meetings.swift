@@ -70,6 +70,7 @@ extension AppCoordinator {
             }
 
             meeting = session
+            meetingNotesBefore = existing
             meetingOffer?.dismiss()
             // The call this meeting is part of, if one is on: when it lets
             // go of the microphone for good, the notes stop too.
@@ -663,12 +664,17 @@ extension AppCoordinator {
         libraryEventsOverride = [
             event("sync", "Weekly product sync", hoursAgo: 2, minutes: 30, link: true,
                   people: ["Ana Ruiz", "Bo Chen"], on: work),
+            // The same meeting on a second calendar: one row, both colours.
+            event("sync-copy", "Weekly product sync", hoursAgo: 2, minutes: 30, on: personal),
+            // And one hidden from the day, under Hidden.
+            event("gym", "Gym", hoursAgo: 5, minutes: 60, on: personal),
             event("lunch", "Team lunch", hoursAgo: 0.75, minutes: 30, on: personal),
             event("pricing", "Pricing call", hoursAgo: -0.75, minutes: 30, link: true,
                   people: ["Kit Lee", "Ana Ruiz"], on: work),
             event("review", "Roadmap review", hoursAgo: -3, minutes: 60, people: ["Bo Chen"],
                   on: work),
         ]
+        libraryHiddenOverride = ["gym"]
         libraryDay = Calendar.current.startOfDay(for: now)
 
         library = MeetingLibrary(folder: folder)

@@ -625,6 +625,26 @@ struct MeetingSessionTests {
         FileManager.default.temporaryDirectory.appendingPathComponent("clio-session-\(UUID().uuidString)")
     }
 
+    @Test("A meeting discarded writes nothing more: its file, once taken away, stays away")
+    func discardedWritesNothing() async throws {
+        let folder = tempFolder()
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let mic = FakeSource()
+        let meeting = session(mic: mic, system: FakeSource(), clock: TestClock(), folder: folder)
+        await meeting.start()
+        let url = try #require(meeting.fileURL)
+        #expect(FileManager.default.fileExists(atPath: url.path))
+
+        meeting.discard()
+        #expect(meeting.phase == .finished)
+        #expect(mic.stopped)
+        try FileManager.default.removeItem(at: url)
+        // What a page still open on it does a beat later.
+        meeting.setNotes("typed just before")
+        meeting.setTitle("Renamed")
+        #expect(try FileManager.default.contentsOfDirectory(atPath: folder.path).isEmpty)
+    }
+
     @Test("Silence from the call is looked into once: refused is said, a quiet call is left alone")
     func silenceIsProbed() async throws {
         final class Asked: @unchecked Sendable {
@@ -1330,6 +1350,62 @@ struct DayAgendaTests {
         MeetingFile(url: URL(fileURLWithPath: "/\(title)-\(hour).md"), title: title,
                     start: at(hour), end: nil, attendees: [], eventID: event, eventKey: key,
                     preview: "", searchText: "")
+    }
+
+    private func onCalendar(_ event: MeetingEvent, _ red: Double, link: Bool = false) -> MeetingEvent {
+        var event = event
+        event.calendarColor = CalendarColor(red: red, green: 0, blue: 0)
+        if link { event.joinURL = URL(string: "https://zoom.us/j/1") }
+        return event
+    }
+
+    @Test("The same meeting on two calendars is one row: both colours, the copy with the link leading, notes of either")
+    func mergesTheSameMeeting() {
+        let events = [onCalendar(event("a", "Sync", from: 10, to: 11), 0.1),
+                      onCalendar(event("b", " sync", from: 10, to: 11), 0.9, link: true),
+                      // The same name at another hour is another meeting.
+                      event("c", "Sync", from: 14, to: 15)]
+        let files = [file("Renamed", at: 10.1, event: "a")]
+        let agenda = DayAgenda.make(day: day, events: events, files: files, dictations: [],
+                                    calendar: calendar)
+        #expect(agenda.events.map(\.id) == ["b", "c"])
+        #expect(agenda.events[0].merged.map(\.id) == ["a"])
+        #expect(agenda.events[0].colors.map(\.red) == [0.9, 0.1])
+        #expect(agenda.events[0].notes?.title == "Renamed")
+        #expect(agenda.events.map(\.hasTwins) == [true, false])
+    }
+
+    @Test("Merging can be turned off, and one meeting taken apart: its copies are rows that can be merged again")
+    func unmerges() {
+        let events = [event("a", "Sync", from: 10, to: 11), event("b", "Sync", from: 10, to: 11),
+                      event("c", "Lunch", from: 12, to: 13), event("d", "Lunch", from: 12, to: 13)]
+        let off = DayAgenda.make(day: day, events: events, files: [], dictations: [],
+                                 options: .init(merges: false), calendar: calendar)
+        #expect(off.events.map(\.id) == ["a", "b", "c", "d"])
+        let apart = DayAgenda.make(day: day, events: events, files: [], dictations: [],
+                                   options: .init(unmerged: ["sync"]), calendar: calendar)
+        #expect(apart.events.map(\.id) == ["a", "b", "c"])
+        #expect(apart.events.map(\.hasTwins) == [true, true, true])
+        #expect(apart.events.map(\.isMerged) == [false, false, true])
+    }
+
+    @Test("A hidden event is under Hidden with every copy of it, each time it comes round, and its notes stay in sight")
+    func hides() {
+        let events = [event("a", "Gym", from: 7, to: 8, key: "uid-1/RID=1"),
+                      event("b", "Gym", from: 7, to: 8),
+                      event("c", "Sync", from: 7.5, to: 8.5)]
+        let files = [file("Gym", at: 7.6, event: "a")]
+        let hidden = DayAgenda.hideKey(event("x", "Gym", from: 7, to: 8, key: "uid-1/RID=9"))
+        #expect(hidden == "uid-1")
+        #expect(DayAgenda.hideKey(events[1]) == "b")
+        let agenda = DayAgenda.make(day: day, events: events, files: files, dictations: [],
+                                    options: .init(hidden: [hidden]), calendar: calendar)
+        #expect(agenda.events.map(\.id) == ["c"])
+        #expect(agenda.hidden.map(\.id) == ["a"])
+        #expect(agenda.hidden[0].merged.map(\.id) == ["b"])
+        // Not given to the event beside it, and not hidden with its own.
+        #expect(agenda.events[0].notes == nil)
+        #expect(agenda.otherNotes.map(\.title) == ["Gym"])
     }
 
     @Test("Notes whose event has a new id since are still its: by the server's name, then by title")

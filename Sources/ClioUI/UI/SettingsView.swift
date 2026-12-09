@@ -1532,6 +1532,21 @@ private struct MeetingsTab: View {
                 Toggle("Offer to take notes when a call starts", isOn: Binding(
                     get: { settings.meetingDetection },
                     set: { coordinator.settingsStore.settings.meetingDetection = $0 }))
+                Toggle("Merge the same event from several calendars", isOn: Binding(
+                    get: { settings.mergesSameEvents },
+                    set: { coordinator.settingsStore.settings.mergesSameEvents = $0 }))
+                Text("A meeting that is on two of your calendars — same name, same times — "
+                     + "is one row in the day, its icon in both calendars' colours. One can be "
+                     + "taken apart from its ⋯ menu.")
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+                if !settings.hiddenEvents.isEmpty {
+                    LabeledContent("Events hidden from the day: \(settings.hiddenEvents.count)") {
+                        Button("Show All Again") {
+                            coordinator.settingsStore.settings.hiddenEvents = []
+                        }
+                    }
+                }
                 Toggle("Read names from the call window", isOn: Binding(
                     get: { settings.readsCallWindow },
                     set: { coordinator.settingsStore.settings.readsCallWindow = $0 }))
