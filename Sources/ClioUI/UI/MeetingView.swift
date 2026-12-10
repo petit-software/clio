@@ -264,10 +264,7 @@ struct MeetingView: View {
         DocumentBar {
             panePicker
         } center: {
-            if meeting.phase == .finished, player.hasAudio {
-                // Where the recorder was, as on the saved meeting's page.
-                PlayerControl(player: player)
-            } else {
+            if meeting.phase != .finished || !player.hasAudio {
                 MeetingPill(meeting: meeting) {
                     meeting.setTitle(title)
                     meeting.setNotes(notes)
@@ -275,6 +272,9 @@ struct MeetingView: View {
                 }
             }
         } trailing: {
+                if meeting.phase == .finished, player.hasAudio {
+                    PlayerControl(player: player)
+                }
                 CopyButton(help: pane.copyHelp) {
                     TextInjector.copy(pane == .notes ? notes : pane.text(of: meeting.record))
                 }

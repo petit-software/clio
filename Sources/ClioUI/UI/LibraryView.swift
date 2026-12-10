@@ -1559,9 +1559,7 @@ struct MeetingDocumentView: View {
                     PaneMenu(panes: panes(record), pane: $pane)
                 }
             } center: {
-                if player.hasAudio {
-                    PlayerControl(player: player)
-                } else if record.lines.isEmpty, !coordinator.isMeetingActive {
+                if !player.hasAudio, record.lines.isEmpty, !coordinator.isMeetingActive {
                     // Notes written by hand, nothing recorded yet: the
                     // recording can be started here, and goes into them.
                     Button {
@@ -1583,6 +1581,9 @@ struct MeetingDocumentView: View {
                     .help("Record this meeting; the transcript and summary join these notes")
                 }
             } trailing: {
+                if player.hasAudio {
+                    PlayerControl(player: player)
+                }
                 CopyButton(help: pane.copyHelp) { TextInjector.copy(pane.text(of: record)) }
                 // Everything else about the file, beside Copy.
                 MoreMenu {

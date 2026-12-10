@@ -81,8 +81,8 @@ final class MeetingPlayer {
     }
 }
 
-/// Play and where it has got to, in the middle of a saved meeting's bar —
-/// where the recorder was while it was being recorded.
+/// Playback beside the document's other actions: a disc with Play and
+/// nothing else; while it plays, Pause, and the one time it has got to.
 struct PlayerControl: View {
     let player: MeetingPlayer
 
@@ -90,23 +90,27 @@ struct PlayerControl: View {
         Button {
             player.toggle()
         } label: {
-            HStack(spacing: 7) {
-                // The symbols every player has, as the recorder's stop is
-                // one; in a box of one width, so the time beside them does
-                // not move when one becomes the other.
+            HStack(spacing: 0) {
+                if player.isPlaying {
+                    Text(MeetingLine.timestamp(player.time))
+                        .monospacedDigit()
+                        .font(.system(size: 13, weight: .medium))
+                        .foregroundStyle(BarInk.colour)
+                        .padding(.leading, 14)
+                        .transition(.opacity)
+                }
+                // Last, so the disc grows away from the glyph: the bar's
+                // trailing edge holds still, and Pause is where Play was.
                 Image(systemName: player.isPlaying ? "pause.fill" : "play.fill")
-                    .font(.system(size: 12, weight: .semibold))
-                    .frame(width: 12)
-                Text("\(MeetingLine.timestamp(player.time)) / \(MeetingLine.timestamp(player.duration))")
-                    .monospacedDigit()
-                    .font(.system(size: 13, weight: .medium))
+                    .font(.system(size: 15, weight: .semibold))
+                    .foregroundStyle(BarInk.colour)
+                    .frame(width: 35, height: 35)
             }
-                .padding(.horizontal, 14)
-                .frame(height: 35)
-                .contentShape(Capsule())
+            .contentShape(Capsule())
         }
         .buttonStyle(.plain)
         .background(BarFill.colour, in: Capsule())
+        .animation(.spring(response: 0.3, dampingFraction: 0.85), value: player.isPlaying)
         .accessibilityLabel(player.isPlaying ? "Pause" : "Play")
         .help(player.isPlaying ? "Pause" : "Play the meeting's audio. Click a time in the transcript to play from there.")
     }
