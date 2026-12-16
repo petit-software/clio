@@ -141,6 +141,9 @@ public struct CallWatch: Sendable {
     /// Consecutive checks each app has been on the microphone, by bundle ID.
     private var held: [String: Int] = [:]
 
+    /// The same, while a meeting runs that has no call to follow yet.
+    private var joining: [String: Int] = [:]
+
     /// How many checks in a row on the microphone make a call. Two, at one
     /// every five seconds: an app that has kept it for five to ten seconds.
     /// Call apps open the microphone for a moment without a call — a device
@@ -218,7 +221,30 @@ public struct CallWatch: Sendable {
         return quietChecks >= Self.quietChecksToStop
     }
 
+    /// The call a running meeting turns out to be part of, when none was
+    /// on as it started: notes begun from the calendar's card start before
+    /// the call app has opened its microphone — Zoom took it eleven
+    /// seconds after "Join & Take Notes", nothing looked again, and the
+    /// notes ran for an hour and three quarters after the call. An app
+    /// that keeps the microphone for as many checks as make a call is it;
+    /// a browser only when the meeting `isCall`, by its invitation. Called
+    /// once per check, while the meeting has no call to follow.
+    public mutating func joined(apps: Set<CallApp>, isCall: Bool) -> CallApp? {
+        var still: [String: Int] = [:]
+        for app in apps { still[app.bundleID] = (joining[app.bundleID] ?? 0) + 1 }
+        joining = still
+        let found = apps
+            .filter { (joining[$0.bundleID] ?? 0) >= Self.heldChecksToOffer && (!$0.isBrowser || isCall) }
+            .min { ($0.isBrowser ? 1 : 0, $0.bundleID) < ($1.isBrowser ? 1 : 0, $1.bundleID) }
+        if found != nil {
+            joining = [:]
+            quietChecks = 0
+        }
+        return found
+    }
+
     public mutating func meetingStarted() {
         quietChecks = 0
+        joining = [:]
     }
 }

@@ -164,6 +164,27 @@ struct SummaryModelTests {
         #expect(model.prompts[0].prompt.contains("Transcript:\n[00:00] Me: Something"))
     }
 
+    @Test("An overlong heading is shortened alone, and next steps never")
+    func overlongHeading() async {
+        func bullets(_ n: Int) -> String { (0..<n).map { "- a\($0)" }.joined(separator: "\n") }
+        let long = "### A\n\(bullets(9))\n\n### B\n- b\n\n### Next steps\n\(bullets(8))"
+        let model = ScriptedModel(pieceLimit: 5_000) { _, _ in "* one\n* two" }
+        #expect(await MeetingSummarizer.tidied(long, with: model)
+                == "### A\n* one\n* two\n\n### B\n- b\n\n### Next steps\n\(bullets(8))")
+        #expect(model.prompts.count == 1)
+        // An answer still too long is not taken.
+        let stubborn = ScriptedModel(pieceLimit: 5_000) { _, prompt in prompt }
+        #expect(await MeetingSummarizer.tidied(long, with: stubborn) == long)
+    }
+
+    @Test("Whoever records is in the transcript by name, where the invitation has it")
+    func recorderByName() {
+        var record = record(lines: 2)
+        #expect(MeetingSummarizer.transcript(of: record).hasPrefix("[00:00] Me: "))
+        record.attendees = [MeetingAttendee(name: "Bart Bak", isMe: true)]
+        #expect(MeetingSummarizer.transcript(of: record).hasPrefix("[00:00] Bart Bak: "))
+    }
+
     @Test("A small model gets the transcript in pieces, then the bullets, and the notes lead the last prompt")
     func piecesForASmallModel() async throws {
         let model = ScriptedModel(pieceLimit: 1_000) { instructions, _ in

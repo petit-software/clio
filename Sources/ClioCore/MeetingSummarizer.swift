@@ -87,6 +87,17 @@ public enum MeetingSummarizer {
         No introduction, no conclusion, nothing that was not said.
         """
 
+    /// Bullets under a topic: what `finalInstructions` asks for.
+    static let bulletsLimit = 6
+
+    static let tidyInstructions = """
+        You are given the bullets under one heading of some meeting notes. \
+        There are too many. Answer with a Markdown list of at most six bullets \
+        in their place: join those that say the same thing or belong \
+        together, and drop the least important. Change no fact, name, number \
+        or date, and add nothing. Only the bullets, no heading.
+        """
+
     /// With the built-in model. Nil where there is none.
     public static func summarize(_ record: MeetingRecord) async -> String? {
         guard let system else { return nil }
@@ -107,7 +118,8 @@ public enum MeetingSummarizer {
                                  with model: any SummaryLanguageModel,
                                  instructions: String? = nil) async -> String? {
         let limit = max(1_000, model.pieceLimit)
-        var material = record.transcriptText
+        var material = transcript(of: record)
+        let about = context(of: record)
         var label = "Transcript"
         // A transcript is read a piece at a time well before it stops
         // fitting: an hour and a half given whole to Gemma 3 12B (55,000
@@ -119,9 +131,13 @@ public enum MeetingSummarizer {
         for _ in 0..<3 where material.count > size {
             defer { size = limit }
             var bullets: [String] = []
-            for piece in pieces(of: material, limit: size) {
+            // Who and when goes with every piece: one read without it had a
+            // project running on the computer of whoever "Me" was talking to.
+            let room = max(size / 2, size - about.count - 2)
+            for piece in pieces(of: material, limit: room) {
                 if Task.isCancelled { return nil }
-                if let answer = await respond(model, instructions: pieceInstructions, prompt: piece) {
+                let prompt = about.count + 2 + piece.count <= size ? about + "\n\n" + piece : piece
+                if let answer = await respond(model, instructions: pieceInstructions, prompt: prompt) {
                     bullets.append(answer)
                 }
             }
@@ -134,7 +150,71 @@ public enum MeetingSummarizer {
                                  material: material, label: label, limit: limit)
         guard let answer = await respond(model, instructions: Self.instructions(custom: instructions),
                                          prompt: prompt) else { return nil }
-        return withParticipants(answer, participants(of: record))
+        // The user's own instructions may want a dozen bullets; Clio's do not.
+        let standard = Self.instructions(custom: instructions) == finalInstructions
+        return withParticipants(standard ? await tidied(answer, with: model) : answer,
+                                participants(of: record))
+    }
+
+    /// The transcript with the name of whoever records where it says "Me",
+    /// when the invitation has it: told that "Me" was Bart, a model still
+    /// gave what he said of his own computer to the one he said it to.
+    static func transcript(of record: MeetingRecord) -> String {
+        guard let name = recorder(of: record) else { return record.transcriptText }
+        return record.transcriptText.components(separatedBy: "\n").map { line in
+            guard line.hasPrefix("["), let label = line.range(of: "] Me: "),
+                  !line[..<label.lowerBound].contains(" ") else { return line }
+            return line.replacingCharacters(in: label, with: "] \(name): ")
+        }.joined(separator: "\n")
+    }
+
+    private static func recorder(of record: MeetingRecord) -> String? {
+        record.attendees.first { $0.isMe && !$0.declined }?.personName
+    }
+
+    /// What every piece of a long transcript is read with: the meeting, its
+    /// day — "Wednesday the 30th" is of some month — and who records it.
+    static func context(of record: MeetingRecord) -> String {
+        var lines = ["Meeting: \(record.title.prefix(120))", "Date: \(day(of: record))"]
+        if let name = recorder(of: record) { lines.append("Taking notes: \(name)") }
+        return lines.joined(separator: "\n")
+    }
+
+    private static func day(of record: MeetingRecord) -> String {
+        record.startDate.formatted(.dateTime.weekday(.wide).day().month(.wide).year().hour().minute())
+    }
+
+    /// Each topic with more bullets than asked for, given back to the model
+    /// to be joined into fewer: told six, Gemma 3 12B wrote twelve, and
+    /// cutting at six would drop whatever came last. A heading at a time. An
+    /// answer that is not one to six bullets is not taken.
+    static func tidied(_ summary: String, with model: any SummaryLanguageModel) async -> String {
+        func isBullet(_ line: String) -> Bool {
+            let text = line.trimmingCharacters(in: .whitespaces)
+            return text.hasPrefix("- ") || text.hasPrefix("* ")
+        }
+        var sections: [[String]] = [[]]
+        for line in summary.components(separatedBy: "\n") {
+            if line.trimmingCharacters(in: .whitespaces).hasPrefix("#") { sections.append([]) }
+            sections[sections.count - 1].append(line)
+        }
+        for index in sections.indices {
+            let lines = sections[index]
+            let bullets = lines.filter(isBullet)
+            guard let first = lines.first, bullets.count > bulletsLimit,
+                  !["participants", "attendees", "next steps"].contains(heading(first)), !Task.isCancelled,
+                  let answer = await respond(model, instructions: tidyInstructions,
+                                             prompt: bullets.joined(separator: "\n")) else { continue }
+            let fewer = answer.components(separatedBy: "\n").filter(isBullet)
+            guard (1...bulletsLimit).contains(fewer.count) else { continue }
+            sections[index] = lines.prefix { !isBullet($0) } + fewer + (index < sections.count - 1 ? [""] : [])
+        }
+        return sections.flatMap { $0 }.joined(separator: "\n")
+    }
+
+    private static func heading(_ line: String) -> String {
+        line.trimmingCharacters(in: .whitespaces).drop(while: { $0 == "#" }).trimmingCharacters(in: .whitespaces)
+            .trimmingCharacters(in: CharacterSet(charactersIn: "*_:")).lowercased()
     }
 
     /// The summary with the participants at its head, exactly as listed.
@@ -150,8 +230,7 @@ public enum MeetingSummarizer {
         for line in summary.components(separatedBy: "\n") {
             let text = line.trimmingCharacters(in: .whitespaces)
             if text.hasPrefix("#") {
-                let name = text.drop(while: { $0 == "#" }).trimmingCharacters(in: .whitespaces)
-                    .trimmingCharacters(in: CharacterSet(charactersIn: "*_:")).lowercased()
+                let name = heading(text)
                 skipping = name == "participants" || name == "attendees"
             }
             if !skipping { kept.append(line) }
@@ -213,7 +292,7 @@ public enum MeetingSummarizer {
     /// are left out; they were not there to be quoted.
     static func details(of record: MeetingRecord) -> String {
         var lines = ["Meeting: \(record.title)",
-                     "Date: \(record.startDate.formatted(date: .abbreviated, time: .shortened))"]
+                     "Date: \(day(of: record))"]
         var names: [String] = []
         var used = 0
         let present = record.attendees.filter { !$0.declined && !$0.name.isEmpty }

@@ -115,6 +115,9 @@ public enum ZoomWindowText {
         }
         while name.hasSuffix(")"), let open = name.lastIndex(of: "(") {
             let inside = name[name.index(after: open)..<name.index(before: name.endIndex)]
+            // "Claire (she/her) (Host)", in either order.
+            let plain = SpeakerRoster.withoutPronouns(name)
+            if plain != name { name = plain; continue }
             let found = inside.split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces).lowercased() }
             guard !found.isEmpty, found.allSatisfy(tags.contains) else { break }
             if found.contains("me") || found.contains("you") { isMe = true }
@@ -165,7 +168,7 @@ public enum ZoomWindowText {
     }
 
     private static func clean(_ name: String) -> String {
-        MeetingRecord.cleanName(name.trimmingCharacters(in: .whitespaces))
+        MeetingRecord.cleanName(SpeakerRoster.withoutPronouns(name.trimmingCharacters(in: .whitespaces)))
     }
 
     /// Something a person is called, not a control: has a letter, is short,
@@ -305,6 +308,7 @@ public enum WebCallText {
         for suffix in [" (You)", " (you)", " (Presenting)", " (Host)"] where name.hasSuffix(suffix) {
             name = String(name.dropLast(suffix.count))
         }
+        name = SpeakerRoster.withoutPronouns(name)
         guard name.count >= 1, name.count <= 50, !name.contains("\n"),
               ZoomWindowText.isName(name) else { return nil }
         // A sentence is a caption or a notice, not who someone is.

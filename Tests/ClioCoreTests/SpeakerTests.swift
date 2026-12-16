@@ -248,6 +248,43 @@ struct SpeakerTests {
         #expect(SpeakerRoster().settle([1: "Ana", 2: "Tom"], voices: [1, 2]) == [1: "Ana", 2: "Tom"])
     }
 
+    @Test("Pronouns after a name are no part of it")
+    func pronouns() {
+        #expect(SpeakerRoster.tokens("Claire (she/her)") == ["claire"])
+        #expect(SpeakerRoster.withoutPronouns("Ana Ruiz (She / They)") == "Ana Ruiz")
+        #expect(SpeakerRoster.withoutPronouns("Wei (He)") == "Wei (He)")
+        #expect(SpeakerRoster.withoutPronouns("Lukasz (Acme)") == "Lukasz (Acme)")
+        #expect(SpeakerRoster.withoutPronouns("(she/her)") == "(she/her)")
+        #expect(ZoomWindowText.row("Claire (she/her) (Host)")?.name == "Claire")
+        #expect(ZoomWindowText.row("Claire (Host) (she/her)")?.name == "Claire")
+        #expect(ZoomWindowText.tile("Claire (she/her), Computer audio unmuted, Video on, active speaker")?.name == "Claire")
+        #expect(WebCallText.name("Claire (she/her)") == "Claire")
+    }
+
+    /// A call of three (16 Dec 2026): the window had everyone on it and
+    /// gave one voice its name; the other said "Claire" twice — a line two
+    /// people share, and a word misheard — and stayed a number.
+    @Test("With who came read off the call and every other voice settled, the last voice is the last person, whatever it says")
+    func lastOfThoseWhoCame() async {
+        var record = MeetingRecord(title: "Three", startDate: Date(timeIntervalSince1970: 0))
+        record.attendees = threeInvited
+        record.lines = [
+            MeetingLine(speaker: .others, start: 0, end: 5, text: "How are you doing Claire? I'm good.", voice: 1),
+            MeetingLine(speaker: .others, start: 6, end: 9, text: "They would get a subscription to Claire.", voice: 1),
+            MeetingLine(speaker: .others, start: 10, end: 15, text: "And Claire, we will talk.", voice: 2),
+        ]
+        record.name(voice: 2, as: "Lukasz Nowak (Acme)", confirmed: true)
+        // By the invitation alone it stays in doubt: not everyone comes.
+        #expect(SpeakerNamer.settle([:], for: record).isEmpty)
+        // As the file of that call has them, pronouns and all.
+        record.joined = [MeetingAttendee(name: "Claire (she/her)"), MeetingAttendee(name: "Bart Bak", isMe: true),
+                         MeetingAttendee(name: "Lukasz Nowak (Acme)")]
+        #expect(SpeakerNamer.settle([:], for: record) == [1: "Claire"])
+        // With the other voice only guessed at, what is said still counts.
+        record.name(voice: 2, as: "", confirmed: true)
+        #expect(SpeakerNamer.settle([2: "Lukasz"], for: record)[1] == nil)
+    }
+
     /// The call this was written for: four invited and not declined, one
     /// of them recording, one of them away. The first voice was named
     /// Alessandro — a name it says — and the second Jessica, who was not

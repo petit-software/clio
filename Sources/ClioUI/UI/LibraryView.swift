@@ -215,7 +215,12 @@ struct LibraryView: View {
                 // drawn down it; it slides with the sidebar as it hides.
                 .onGeometryChange(for: CGFloat.self) {
                     $0.frame(in: .named(Self.windowSpace)).maxX
-                } action: { sidebarEdge = $0 }
+                } action: {
+                    // Hidden, the edge only ever moves in: once it has slid
+                    // to 0 the column is laid out again, out of sight, at
+                    // its full width, and the line came back for that.
+                    sidebarEdge = columns == .detailOnly ? min(sidebarEdge, $0) : $0
+                }
                 .toolbar(removing: .sidebarToggle)
                 .toolbar {
                     // Over the sidebar, at its trailing edge, as the system's;
@@ -352,7 +357,20 @@ struct LibraryView: View {
                 }
             }
             // CLIO_SIDEBAR_HIDE: the window with its sidebar hidden.
-            if ProcessInfo.processInfo.environment["CLIO_SIDEBAR_HIDE"] != nil { columns = .detailOnly }
+            // =later, after two seconds and animated, as its button does it;
+            // =twice, then shown again two seconds on.
+            switch ProcessInfo.processInfo.environment["CLIO_SIDEBAR_HIDE"] {
+            case nil: break
+            case let how? where how == "later" || how == "twice":
+                Task { @MainActor in
+                    try? await Task.sleep(for: .seconds(2))
+                    withAnimation { columns = .detailOnly }
+                    guard how == "twice" else { return }
+                    try? await Task.sleep(for: .seconds(2))
+                    withAnimation { columns = .all }
+                }
+            default: columns = .detailOnly
+            }
         }
         #endif
         // A meeting that has just finished is a file now; follow it there.

@@ -16,6 +16,9 @@ public struct SpeakerRoster: Sendable, Equatable {
     public var me: String?
     /// Everyone else who was invited and did not decline.
     public var others: [String]
+    /// Whether these are the people the call's window showed on it, not
+    /// only those invited: then each of them is there to be a voice.
+    public var came = false
 
     public init(me: String? = nil, others: [String] = []) {
         self.me = me
@@ -45,6 +48,7 @@ public struct SpeakerRoster: Sendable, Equatable {
             return
         }
         self.init(attendees: record.joined)
+        came = true
         // The window does not always say which of them records; the
         // invitation may: its name for them is taken out of the others.
         if me == nil, let invited = SpeakerRoster(attendees: record.attendees).me {
@@ -112,7 +116,13 @@ public struct SpeakerRoster: Sendable, Equatable {
     ///   everyone still free but one is that one.
     /// - With exactly as many voices as people invited, and whoever is
     ///   recording known: one voice left without a name and one person
-    ///   left without a voice are each other's.
+    ///   left without a voice are each other's. What that voice says of
+    ///   them stands in the way only while anything is in doubt: where the
+    ///   call's window showed who came and every other voice stands
+    ///   already, there is nobody else for it to be. On a call of three,
+    ///   "How are you doing Claire? I'm good" — two people, one line — and
+    ///   "a subscription to Claire", for Clarity, misheard, had Claire
+    ///   ruled out as herself.
     public func settle(_ guesses: [Int: String], known: [Int: String] = [:], voices: [Int],
                        ruledOut: [Int: Set<Int>] = [:]) -> [Int: String] {
         let closed = !others.isEmpty && voices.count <= others.count
@@ -153,8 +163,9 @@ public struct SpeakerRoster: Sendable, Equatable {
             let free = others.indices.filter { !taken.contains($0) }
             // Everyone else accounted for: a name that stands for somebody
             // not invited leaves two people free, and nothing follows.
+            let certain = came && voices.filter { known[$0] != nil }.count == voices.count - 1
             if unnamed.count == 1, free.count == 1,
-               ruledOut[unnamed[0]]?.contains(free[0]) != true {
+               certain || ruledOut[unnamed[0]]?.contains(free[0]) != true {
                 result[unnamed[0]] = others[free[0]]
             }
         }
@@ -253,13 +264,35 @@ public struct SpeakerRoster: Sendable, Equatable {
 
     /// A name as the words it is made of, for comparing: lowercased,
     /// without accents — "Łukasz" in an invitation is "Lukasz" in a
-    /// transcript — and without whatever is not a letter or a digit.
+    /// transcript — and without whatever is not a letter or a digit, or
+    /// the pronouns a call app writes after it.
     static func tokens(_ name: String) -> Set<String> {
-        let folded = name.folding(options: [.diacriticInsensitive, .caseInsensitive], locale: nil)
+        let folded = withoutPronouns(name).folding(options: [.diacriticInsensitive, .caseInsensitive], locale: nil)
             .replacingOccurrences(of: "ł", with: "l")
             .replacingOccurrences(of: "ø", with: "o")
             .replacingOccurrences(of: "đ", with: "d")
         return Set(folded.split(whereSeparator: { !$0.isLetter && !$0.isNumber }).map(String.init))
+    }
+
+    private static let pronouns: Set<String> = [
+        "she", "her", "hers", "he", "him", "his", "they", "them", "theirs", "it", "its",
+        "ze", "zir", "hir", "xe", "xem", "any", "all", "ona", "jej", "on", "jego",
+        "ella", "él", "elle", "il", "lui", "sie", "ihr", "er", "ihn",
+    ]
+
+    /// "Claire (she/her)" is Claire: Zoom writes the pronouns someone has
+    /// in their profile after their name, and as two more words of it they
+    /// made her nobody invited — "not seen on the call" of a call she was
+    /// on. Two pronouns at least, with a slash between: "(He)" alone may
+    /// be a name.
+    static func withoutPronouns(_ name: String) -> String {
+        let trimmed = name.trimmingCharacters(in: .whitespaces)
+        guard trimmed.hasSuffix(")"), let open = trimmed.lastIndex(of: "(") else { return name }
+        let inside = trimmed[trimmed.index(after: open)...].dropLast()
+        let words = inside.split(separator: "/").map { $0.trimmingCharacters(in: .whitespaces).lowercased() }
+        guard words.count > 1, words.allSatisfy(pronouns.contains) else { return name }
+        let rest = trimmed[..<open].trimmingCharacters(in: .whitespaces)
+        return rest.isEmpty ? name : rest
     }
 }
 
@@ -269,7 +302,7 @@ extension MeetingAttendee {
     /// own words: "claire.rumore@example.com" is Claire Rumore. Nil for an
     /// address with no words in it.
     public var personName: String? {
-        let trimmed = name.trimmingCharacters(in: .whitespaces)
+        let trimmed = SpeakerRoster.withoutPronouns(name.trimmingCharacters(in: .whitespaces))
         if !trimmed.isEmpty, !trimmed.contains("@") {
             // The calendar's fallback for no name at all is the address up
             // to its @: "claire.rumore", which is words in need of the same

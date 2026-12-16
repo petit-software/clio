@@ -53,6 +53,15 @@ struct ParticipantsTests {
         ])
     }
 
+    @Test("Someone whose name on the call has their pronouns after it was on the call")
+    func pronouns() {
+        var record = record()
+        record.attendees = [MeetingAttendee(name: "claire.rumore@example.com", email: "claire.rumore@example.com",
+                                            accepted: true)]
+        record.joined = [MeetingAttendee(name: "Claire (she/her)")]
+        #expect(MeetingSummarizer.participants(of: record) == ["Claire Rumore — on the call"])
+    }
+
     @Test("A calendar that gave no answers has nobody who had not accepted")
     func noAnswers() {
         var record = record()

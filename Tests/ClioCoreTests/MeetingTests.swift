@@ -551,6 +551,30 @@ struct CallDetectionTests {
         #expect(watch.offer(apps: [zoom], event: call) == zoom)
     }
 
+    @Test("Notes begun before their call was on follow it once it is, to its end")
+    func joinsALateCall() {
+        var watch = CallWatch()
+        watch.meetingStarted()
+        // As it went on 16 Dec 2026: nothing, then Zoom, a gap, and Zoom for good.
+        #expect(watch.joined(apps: [], isCall: true) == nil)
+        #expect(watch.joined(apps: [zoom], isCall: true) == nil)
+        #expect(watch.joined(apps: [], isCall: true) == nil)
+        #expect(watch.joined(apps: [zoom], isCall: true) == nil)
+        #expect(watch.joined(apps: [zoom, chrome], isCall: true) == zoom)
+        for _ in 0..<(CallWatch.quietChecksToStop - 1) {
+            #expect(watch.callEnded(app: zoom, apps: []) == false)
+        }
+        #expect(watch.callEnded(app: zoom, apps: []) == true)
+        // Kept recording, and the call came back: followed again, from nothing.
+        #expect(watch.joined(apps: [zoom], isCall: true) == nil)
+        #expect(watch.joined(apps: [zoom], isCall: true) == zoom)
+        #expect(watch.callEnded(app: zoom, apps: []) == false)
+        // A browser is a call only where the invitation says there is one.
+        var room = CallWatch()
+        for _ in 0..<4 { #expect(room.joined(apps: [chrome], isCall: false) == nil) }
+        #expect(room.joined(apps: [chrome], isCall: true) == chrome)
+    }
+
     @Test("A meeting stops after half a minute off the microphone, not at the first gap")
     func stopsWhenCallEnds() {
         var watch = CallWatch()

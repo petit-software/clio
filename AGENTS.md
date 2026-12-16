@@ -79,7 +79,7 @@ document. Clio has a Dock icon only while it is open.
 ## Three targets, and why
 
 - **`ClioCore`** — no SwiftUI. Everything with real logic, so it is testable
-  without standing up an app. All 341 tests live here.
+  without standing up an app. All 347 tests live here.
 - **`ClioUI`** — every view, plus `AppCoordinator`. A **library**, not part of
   the executable, because Xcode renders `#Preview` dependably in a library and
   flakily in an executable. That is the only reason it exists.
@@ -89,7 +89,7 @@ document. Clio has a Dock icon only while it is open.
 
 ```sh
 swift build
-swift test                                  # 341 tests, 44 suites, no network (one of them over HTTP, on the loopback address)
+swift test                                  # 347 tests, 44 suites, no network (one of them over HTTP, on the loopback address)
 ./scripts/build-app.sh                      # Clio.app, Developer ID signed
 ./scripts/release.sh                        # notarized, stapled DMG in dist/
 ./scripts/generate-appcast.sh               # signs it, writes dist/appcast.xml
@@ -155,7 +155,7 @@ CLIO_TOAST_SHOW=undo CLIO_LIBRARY_SHOW=1 swift run Clio    # the window's toast,
 CLIO_CHAT_SHOW=sample CLIO_LIBRARY_SHOW=1 swift run Clio   # the chat about a meeting, open as its sidebar: =sample a made-up exchange, =long one long enough to scroll, =1 empty, anything else asked of the model Settings names and the answer printed; with CLIO_LIBRARY_WIDTH=800 the window widens itself for the sidebar
 CLIO_ASSIGN_SHOW=1 CLIO_LIBRARY_SHOW=1 swift run Clio      # the ⋯'s Add to Calendar Event…: the palette on the day's events; =lunch gives the notes to the event with that in its name and prints the file's event lines
 CLIO_HIDDEN_SHOW=1 CLIO_LIBRARY_SHOW=1 swift run Clio      # …with the sidebar's Hidden section open: the sample day has one hidden event, and one meeting on two calendars
-CLIO_SIDEBAR_HIDE=1 CLIO_LIBRARY_SHOW=empty swift run Clio  # …with the sidebar hidden: the empty page has Take Notes then
+CLIO_SIDEBAR_HIDE=1 CLIO_LIBRARY_SHOW=empty swift run Clio  # …with the sidebar hidden: the empty page has Take Notes then; =later hides it after two seconds, animated as its button does, =twice shows it again after
 CLIO_LIBRARY_HEIGHT=460 CLIO_LIBRARY_SHOW=1 swift run Clio   # …in a short window, so the sidebar scrolls under its foot
 CLIO_LIBRARY_WIDTH=1240 CLIO_LIBRARY_SHOW=1 swift run Clio  # …wide, so the page takes its wide margins (the breakpoint is 800 pt of page)
 CLIO_SCROLLER_SHOW=1 CLIO_LIBRARY_HEIGHT=460 CLIO_LIBRARY_SHOW=1 swift run Clio   # the sidebar scrolled a little, its scroll bar kept on screen
@@ -730,8 +730,11 @@ wide, in the system's separator colour (stronger ones were tried and
 taken back), laid over the
 whole split view at the sidebar's trailing edge (`sidebarEdge`, measured
 in the window) — on the system's divider, so there is one line — top to
-bottom of the window, taking no clicks. Looked at in both appearances on
-the sample window; not watched while the sidebar hides, or dragged.
+bottom of the window, taking no clicks. It stayed on the page when the sidebar was closed: the
+edge slides to 0 and then the hidden column is laid out again at its full
+width, out of sight, and says 270. While the sidebar is hidden the edge is
+let move in only. Looked at in both appearances on the sample window, and
+hidden and shown again through `CLIO_SIDEBAR_HIDE`; not dragged.
 
 **A page's margins have one breakpoint.** Past 800 points of page,
 `PageMargins` adds three more of each: 12 → 48 under the toolbar, 28 → 112
@@ -861,6 +864,20 @@ then only the lines that name someone invited, with the line either side
 (`SpeakerNamer.evidence`): given all 58,000 characters it misread a
 hand-over three times said. `CLIO_NAME_VOICES` runs it on a file.
 
+**A name on the call may have pronouns after it, and a voice may say its
+own name.** On a call of three Zoom had "Claire (she/her)": three words,
+where the invitation's address gives "Claire Rumore", so the summary said
+she was not seen on a call she was on. `SpeakerRoster.withoutPronouns`
+takes them off, in `tokens` too, for files already written. And her voice
+stayed "Speaker 1" beside Lukasz, whom the window named: "How are you
+doing Claire? I'm good" was two people on one line, and "a subscription to
+Claire" was Clarity, misheard, so `spokenOf` ruled her out as herself —
+and the last voice could not be the last person. Where the window showed
+who came (`SpeakerRoster.came`) and every other voice stands already, that
+rule no longer asks what the voice says. Tried on a copy of that file with
+Lukasz's name confirmed; not on a live call. Why the window did not name
+her voice itself is not known: nothing of what it marked is kept.
+
 **Names from the call's window are written from other tools' reports, not
 from a call.** `ZoomWindowText` parses "Name, Computer audio unmuted, Video
 on, active speaker" on a tile and "Name (Host, me)" in the participants
@@ -928,6 +945,27 @@ window is called something else is never pictured, and
 name on the call is not the invitation's ("aesign", for Alessandro) is
 not found. `seen` is beside `joined`, not in it: `joined` is who a voice
 can be, and a picture shows who is in view.
+
+**A meeting begun before its call has to go on looking for it.** The call
+was looked for once, as the notes started; "Join & Take Notes" starts them
+before the call app has the microphone. On 16 Dec 2026 Clio began at
+19:59:35, Zoom took the microphone at 19:59:46 and let go at 20:47:39, and
+the notes ran until 22:32 (macOS's own log, ControlCenter's "Active
+activity attributions"). `CallWatch.joined` is asked on every check while
+a meeting has no call to follow; after Keep Recording too, so a call
+rejoined is followed again. Tested as a decision, not watched on a call.
+
+**The recorder's name is written in before the model reads.** Told who
+"Me" was, Gemma 3 12B still gave what he said of his own computer to the
+one he said it to; `MeetingSummarizer.transcript(of:)` replaces the label,
+and every piece carries the meeting, its day and who takes the notes. A
+heading over six bullets goes back to be shortened, alone.
+Tried and taken out (16 Dec 2026): decisions and next steps found in a
+pass of their own, each with a quotation looked up in the transcript. It
+stopped invented owners, and still reported as decided what one person had
+told of another company, missed half the real tasks, and doubled the time.
+That words were said is not that anyone agreed to them. And no example
+with a name in it goes in a prompt: "Ana, by Friday" came out in a summary.
 
 **A long transcript is summarized a piece at a time even when it fits.**
 The same call, 55,000 characters inside Gemma's 32k context, given whole:

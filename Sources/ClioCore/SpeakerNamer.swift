@@ -68,6 +68,10 @@ public enum SpeakerNamer {
                              matches: [Int: VoiceMatch] = [:]) async -> [Int: String] {
         let open = record.voiceNumbers.filter { record.voices[$0]?.confirmed != true }
         guard !open.isEmpty else { return [:] }
+        // What follows with no model asked — the last voice for the last
+        // person — leaves it nothing to be asked.
+        let follows = settle([:], for: record)
+        if open.allSatisfy({ follows[$0] != nil }) { return follows }
         // The voices placed by what they say stand under their names in
         // what the model reads, and it is asked about the rest.
         let placed = bySpeech(in: record)

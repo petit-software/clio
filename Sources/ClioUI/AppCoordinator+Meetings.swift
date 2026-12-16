@@ -378,9 +378,18 @@ extension AppCoordinator {
         let apps = CallDetection.appsUsingMicrophone()
         guard !isStartingMeeting else { return }
         if let meeting, meeting.isActive {
-            if let app = meetingCallApp, callWatch.callEnded(app: app, apps: apps) {
-                meetingCallApp = nil
-                offerToKeepRecording(meeting)
+            if let app = meetingCallApp {
+                if callWatch.callEnded(app: app, apps: apps) {
+                    meetingCallApp = nil
+                    offerToKeepRecording(meeting)
+                }
+            } else if let app = callWatch.joined(
+                apps: apps, isCall: meeting.record.joinURL != nil || meeting.record.attendees.count > 1) {
+                // Begun before its call was: followed from here on. Also
+                // a call that came back after its card was shown: whatever
+                // the card was about to do, the call is on.
+                meetingCallApp = app
+                meetingOffer?.dismiss()
             }
             return
         }
@@ -447,7 +456,8 @@ extension AppCoordinator {
                          deadline: Date().addingTimeInterval(seconds)),
             timeout: seconds,
             accept: stop,
-            // Kept: the call is not watched any more, so it is not asked again.
+            // Kept: not asked again, unless the call app takes the
+            // microphone again and lets go of it again.
             decline: {},
             onTimeout: stop)
     }
