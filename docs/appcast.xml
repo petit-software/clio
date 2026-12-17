@@ -3,6 +3,16 @@
     <channel>
         <title>Clio</title>
         <item>
+            <title>1.27</title>
+            <pubDate>Thu, 17 Dec 2026 23:02:33 +0100</pubDate>
+            <link>https://github.com/petit-software/clio/releases</link>
+            <sparkle:version>262</sparkle:version>
+            <sparkle:shortVersionString>1.27</sparkle:shortVersionString>
+            <sparkle:minimumSystemVersion>14.0</sparkle:minimumSystemVersion>
+            <sparkle:hardwareRequirements>arm64</sparkle:hardwareRequirements>
+            <enclosure url="https://github.com/petit-software/clio/releases/download/v1.27/Clio-1.27.dmg" length="15690425" type="application/octet-stream" sparkle:edSignature="8+frVAQB757TV0YEaI7WFkQM23o80C1YumAPUzyJFkDCQMkoq/osp8gJawXw0IDZ340Mh1X3sk2e4JV5rkzzCw=="/>
+        </item>
+        <item>
             <title>1.26</title>
             <pubDate>Thu, 17 Dec 2026 21:41:48 +0100</pubDate>
             <link>https://github.com/petit-software/clio/releases</link>
@@ -21,16 +31,6 @@
             <sparkle:minimumSystemVersion>14.0</sparkle:minimumSystemVersion>
             <sparkle:hardwareRequirements>arm64</sparkle:hardwareRequirements>
             <enclosure url="https://github.com/petit-software/clio/releases/download/v1.25/Clio-1.25.dmg" length="15693919" type="application/octet-stream" sparkle:edSignature="OpkZjSCjW5stqmzTP5Gw0p0A6CoDIUgxdr50fpc39ws2Hn7je6TUt5GZbBKQ+cfyVuyweo29GMr+D9FEkiFZCA=="/>
-        </item>
-        <item>
-            <title>1.24</title>
-            <pubDate>Thu, 10 Dec 2026 21:30:31 +0100</pubDate>
-            <link>https://github.com/petit-software/clio/releases</link>
-            <sparkle:version>253</sparkle:version>
-            <sparkle:shortVersionString>1.24</sparkle:shortVersionString>
-            <sparkle:minimumSystemVersion>14.0</sparkle:minimumSystemVersion>
-            <sparkle:hardwareRequirements>arm64</sparkle:hardwareRequirements>
-            <enclosure url="https://github.com/petit-software/clio/releases/download/v1.24/Clio-1.24.dmg" length="15826693" type="application/octet-stream" sparkle:edSignature="y3ozIiM/qOWJk5fGe7sMFnj8ej9YEBenQ91wUN6Zj/HixjrQUwxfQgmf1C/2RPy+JZPZ+xwlStJNj2Ui91TTDg=="/>
         </item>
     </channel>
 </rss>
