@@ -100,6 +100,18 @@ struct ParticipantsTests {
         #expect(MeetingSummarizer.finalInstructions.contains("### Participants"))
     }
 
+    @Test("A file says whether it has a summary")
+    func hasSummary() throws {
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent("clio-\(UUID().uuidString).md")
+        defer { try? FileManager.default.removeItem(at: file) }
+        var record = record()
+        try MeetingMarkdown.render(record).write(to: file, atomically: true, encoding: .utf8)
+        #expect(MeetingLibrary.file(at: file)?.hasSummary == false)
+        record.summary = "### Topic\n- point"
+        try MeetingMarkdown.render(record).write(to: file, atomically: true, encoding: .utf8)
+        #expect(MeetingLibrary.file(at: file)?.hasSummary == true)
+    }
+
     @Test("An answer and those seen survive the file")
     func roundTrip() throws {
         var record = record()

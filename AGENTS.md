@@ -79,7 +79,7 @@ document. Clio has a Dock icon only while it is open.
 ## Three targets, and why
 
 - **`ClioCore`** — no SwiftUI. Everything with real logic, so it is testable
-  without standing up an app. All 347 tests live here.
+  without standing up an app. All 348 tests live here.
 - **`ClioUI`** — every view, plus `AppCoordinator`. A **library**, not part of
   the executable, because Xcode renders `#Preview` dependably in a library and
   flakily in an executable. That is the only reason it exists.
@@ -89,7 +89,7 @@ document. Clio has a Dock icon only while it is open.
 
 ```sh
 swift build
-swift test                                  # 347 tests, 44 suites, no network (one of them over HTTP, on the loopback address)
+swift test                                  # 348 tests, 44 suites, no network (one of them over HTTP, on the loopback address)
 ./scripts/build-app.sh                      # Clio.app, Developer ID signed
 ./scripts/release.sh                        # notarized, stapled DMG in dist/
 ./scripts/generate-appcast.sh               # signs it, writes dist/appcast.xml
@@ -451,13 +451,14 @@ writes the real version; `build-app.sh` runs it before signing. For the
 after building, then run `.build/debug/Clio` directly. Check with
 `otool -l <binary> | grep -A5 LC_BUILD_VERSION`.
 
-**The library's toolbar: the sidebar button, the document's name, the pane.**
+**The library's toolbar: the sidebar button, Record, the document's name.**
 The window keeps an `NSToolbar` with SwiftUI's toolbars and title bridged in.
 The sidebar button is Clio's, a toolbar item on the sidebar column with the
 system's removed (`.toolbar(removing: .sidebarToggle)`): SwiftUI hosts the
 system's as a view of its own, so setting its `NSToolbarItem.image` changes
-nothing. SwiftUI moves the item beside the traffic lights when the sidebar
-hides. `navigationSplitViewColumnWidth` must come after the toolbar
+nothing. It is beside the traffic lights whether the sidebar shows or not,
+with Record (`record.svg`, what Take Notes does) at the sidebar's trailing
+edge; SwiftUI moves Record beside it when the sidebar hides. `navigationSplitViewColumnWidth` must come after the toolbar
 modifiers on the column, or it is not read and the sidebar opens at 209. The document's name and date are a toolbar item of Clio's
 own (`DocumentTitle`, at `.navigation`, its glass hidden): the window's title
 is hidden because, bridged, it could not take a menu — `toolbarTitleMenu`
@@ -469,16 +470,16 @@ Nothing else goes in it: the sidebar's day sits at its head — the date
 there whether or not the day has a name, so nothing moves (`dayHeader`),
 and on the date's line, at the sidebar's right edge, the arrows to the days either side, bare chevrons
 shown only while the pointer is over the sidebar, with the list fading out
-under it as it does over the foot — Take Notes at its foot; nothing along
-either foot is glass. Take Notes is a capsule as
+under it as it does over the foot; nothing along either foot is glass.
+Take Notes was at the sidebar's foot until Record came to its head. Take Notes is a capsule as
 wide as its words with four points more at its sides than above and below
 (`TakeNotesButtonStyle`), and a document's controls along its own bottom
 (`DocumentBar`), floating over the page. An event's page — a call with no
 notes yet — has its name breaking at 320 points, the date under it, how
 long and who on the line after, and two buttons padded like the sidebar's:
 Write Notes, which makes the event a note with nothing recorded
-(`MeetingRecord.notes(for:)`), and Take Notes, grey beside the sidebar's
-lime one and lime itself, with a black label, when the sidebar is hidden. A note with no
+(`MeetingRecord.notes(for:)`), and Take Notes, grey, or lime
+with a black label when the sidebar is hidden. A note with no
 transcript has Record in the middle of its bar: the recording is started
 into those notes (`MeetingSession.adopt`), one file, not a second meeting. The button was drawn by hand as an overlay for one
 commit; laid out past the title bar's safe area it sat wrong and looked it.
@@ -486,8 +487,8 @@ commit; laid out past the title bar's safe area it sat wrong and looked it.
 **Refresh asks the servers; it does not only read again.** An event added
 elsewhere a moment ago is on the calendar's server and not yet in the Mac's
 store, so reading the store again shows nothing new and the app looked as
-if it needed relaunching. The sidebar's foot has Refresh across from Take
-Notes (`RefreshButton`, ⌘R), shown as the day's arrows are, only while the
+if it needed relaunching. The sidebar's foot has Refresh, at its right
+edge (`RefreshButton`, ⌘R), shown as the day's arrows are, only while the
 pointer is over the sidebar: `MeetingCalendar.synchronize` calls
 `refreshSourcesIfNecessary` and reads at once, what the servers send
 arrives as a store change and is read then, and the meetings folder is
@@ -554,6 +555,12 @@ notes are matched to it and then let go, under Notes — never out of sight,
 and never handed to the event beside it. Only the library's day is
 changed: the day view's card, the menu and the call cards show a hidden
 event as before.
+
+**A meeting with a summary has Clio's mark for its icon.** The menu bar's,
+from the same numbers (`WaveformIcon.outline`), in its calendar's colour,
+in the sidebar and the palette; without one it is the calendar
+(`MeetingFile.hasSummary`). Search is as far from the window's right edge
+as from its top, 8.5, measured (`SearchToolbarItem.inset`).
 
 **The window's glyphs are SVGs, not symbols.** `LibraryIcon` draws them
 from Resources/Icon/Library — copy, ⋯, sidebar, chevrons, the rows'

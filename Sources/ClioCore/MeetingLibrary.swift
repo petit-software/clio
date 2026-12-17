@@ -16,6 +16,8 @@ public struct MeetingFile: Identifiable, Sendable, Equatable {
     /// A line to show under the title: the summary's first point, else the
     /// notes', else the first thing said.
     public var preview: String
+    /// Whether there is a summary in it: its row has Clio's mark then.
+    public var hasSummary = false
     /// Everything in the file, lowercased, for search.
     var searchText: String
 }
@@ -199,6 +201,7 @@ public final class MeetingLibrary {
                            end: record.endDate, attendees: record.attendees,
                            eventID: record.eventID, eventKey: record.eventKey,
                            preview: preview(of: record),
+                           hasSummary: !(record.summary ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
                            searchText: text.lowercased())
     }
 

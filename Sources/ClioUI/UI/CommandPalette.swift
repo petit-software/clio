@@ -64,7 +64,7 @@ struct CommandPalette: View {
         let files = library.search(query).sorted { $0.start > $1.start }
         return files.prefix(words.isEmpty ? 6 : 30).map { file in
             Item(id: file.url.absoluteString, kind: .meeting, title: file.title,
-                 subtitle: subtitle(file), icon: .calendar) { [coordinator] in
+                 subtitle: subtitle(file), icon: file.hasSummary ? .summary : .calendar) { [coordinator] in
                 coordinator.libraryDay = Calendar.current.startOfDay(for: file.start)
                 coordinator.librarySelection = .meeting(file.url)
             }

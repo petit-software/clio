@@ -220,11 +220,16 @@ struct LibraryView: View {
                 }
                 .toolbar(removing: .sidebarToggle)
                 .toolbar {
-                    // Over the sidebar, at its trailing edge, as the system's;
-                    // with the sidebar hidden SwiftUI moves it beside the
-                    // traffic lights itself.
-                    if #available(macOS 26.0, *) { ToolbarSpacer(.flexible) }
+                    // The sidebar's own button beside the traffic lights,
+                    // where it is with the sidebar hidden too, and Record
+                    // at the sidebar's trailing edge.
                     ToolbarItem(placement: .automatic) { sidebarButton }
+                    // With the sidebar hidden there is nothing to stretch
+                    // over: dragged shut, the two buttons touched.
+                    if #available(macOS 26.0, *) {
+                        ToolbarSpacer(columns == .detailOnly ? .fixed : .flexible)
+                    }
+                    ToolbarItem(placement: .automatic) { recordButton }
                 }
                 // Last, on the column itself: inside the toolbar modifiers
                 // it was not read, and the sidebar opened at 209.
@@ -346,7 +351,8 @@ struct LibraryView: View {
                 Task { @MainActor in
                     try? await Task.sleep(for: .seconds(2))
                     guard let window = NSApp.windows.first(where: { $0.isVisible && $0.frame.height > 300 }) else { return }
-                    var x = coordinator.librarySidebarWidth
+                    // On the divider: a point short of it is the list's.
+                    var x = coordinator.librarySidebarWidth + 0.5
                     func send(_ type: NSEvent.EventType) {
                         guard let event = NSEvent.mouseEvent(
                             with: type, location: NSPoint(x: x, y: window.frame.height / 2), modifierFlags: [],
@@ -403,6 +409,18 @@ struct LibraryView: View {
         .accessibilityLabel(hidden ? "Show Sidebar" : "Hide Sidebar")
     }
 
+    /// What Take Notes does, at the head of the sidebar.
+    private var recordButton: some View {
+        let live = liveMeeting != nil
+        return Button { coordinator.startMeeting() } label: {
+            Glyph(icon: .record, size: 20)
+                .foregroundStyle(ToolbarInk.colour)
+        }
+        .focusEffectDisabled()
+        .help(live ? "Show the meeting" : "Record: take notes for the meeting on now")
+        .accessibilityLabel(live ? "Show Meeting" : "Record")
+    }
+
     private var liveMeeting: MeetingSession? {
         guard let meeting = coordinator.meeting, meeting.phase != .finished else { return nil }
         return meeting
@@ -438,12 +456,12 @@ struct LibraryView: View {
         .onKeyPress(.upArrow) { step(-1) }
         // The head of the sidebar: the day it shows, and the way to another.
         .safeAreaInset(edge: .top, spacing: 0) { dayHeader }
-        // The foot of the sidebar: Take Notes.
+        // The foot of the sidebar: Refresh. Take Notes was here; Record, at
+        // the sidebar's head, is what starts a recording now.
         .safeAreaInset(edge: .bottom) {
             HStack(spacing: 8) {
-                takeNotesButton
                 Spacer(minLength: 0)
-                // Refresh, across the foot from Take Notes and shown as
+                // Refresh, at the foot's right edge and shown as
                 // the day's arrows are: only under the pointer. The
                 // calendar's servers are asked for what is new and the
                 // folder is read again. ⌘R works whether it shows or not.
@@ -831,8 +849,7 @@ struct LibraryView: View {
         }
     }
 
-    /// Take Notes, as the sidebar's foot has it — and the empty page, when
-    /// the sidebar is hidden and its button with it.
+    /// Take Notes, on the empty page when the sidebar is hidden.
     private var takeNotesButton: some View {
         Button { coordinator.startMeeting() } label: {
             // A record dot and what it does. As wide as its words:
@@ -927,7 +944,7 @@ private struct MeetingRow: View {
 
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: 8) {
-            RowIcon(icon: .calendar)
+            RowIcon(icon: file.hasSummary ? .summary : .calendar)
             VStack(alignment: .leading, spacing: 2) {
                 Text(file.title)
                     .font(.system(size: 13, weight: .semibold))
@@ -947,7 +964,7 @@ private struct MeetingRow: View {
     }
 }
 
-/// What a row is, at a glance: a meeting, or a dictation. Fixed width, so
+/// What a row is, at a glance: a meeting, one with a summary, or a dictation. Fixed width, so
 /// the titles line up whatever the symbol.
 private struct RowIcon: View {
     let icon: LibraryIcon
@@ -994,9 +1011,10 @@ private struct EventRow: View {
 
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: 8) {
-            // The meeting icon, in the colour of the calendar it is on.
-            // Here only; the page is not coloured.
-            RowIcon(icon: .calendar, style: iconStyle)
+            // The meeting icon — Clio's mark once its notes have a summary
+            // — in the colour of the calendar it is on. Here only; the
+            // page is not coloured.
+            RowIcon(icon: item.notes?.hasSummary == true ? .summary : .calendar, style: iconStyle)
                 .help(item.isMerged ? "On \(item.all.count) calendars" : "")
             // The same shape as a meeting that happened: the title, then
             // the time under it, with what there is to say about it.
@@ -1163,10 +1181,9 @@ private struct EventView: View {
     }
 
     /// Notes taken from the call: joining it when there is one to join,
-    /// just the notes when there is not (a meeting in a room). The
-    /// sidebar's record dot, since it is the sidebar's button on a page.
+    /// just the notes when there is not (a meeting in a room).
     private var joinButton: some View {
-        // Lime with the sidebar hidden: its Take Notes went with it.
+        // Lime with the sidebar hidden, as the empty page's button is.
         let lime = !sidebarShown
         return Button {
             coordinator.startMeeting(event: event, join: event.joinURL != nil)
@@ -1479,7 +1496,7 @@ struct MeetingDocumentView: View {
     private func titleWidth(docked: Bool) -> CGFloat {
         let start = max(pageSpan.lowerBound, 150)
         let buttons = canChat ? 2 * 35 + SearchToolbarItem.spacing : 35
-        return pageSpan.upperBound - start - (buttons + 36)
+        return pageSpan.upperBound - start - (buttons + 36 + SearchToolbarItem.inset)
     }
 
     private func page(_ record: MeetingRecord, docked: Bool) -> some View {
@@ -1556,7 +1573,7 @@ struct MeetingDocumentView: View {
                     SearchButton()
                 }
                 .padding(.top, 8.5)
-                .padding(.trailing, 8)
+                .padding(.trailing, 8.5)
                 .ignoresSafeArea(edges: .top)
             }
         }

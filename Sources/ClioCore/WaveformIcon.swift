@@ -34,7 +34,7 @@ public enum WaveformIcon {
     /// element used to sit on one centre line so the flip did not matter; the
     /// split column means it does now, and getting it wrong puts the dot
     /// underneath the bar.
-    struct Bar: Equatable {
+    struct Bar: Equatable, Sendable {
         var x: CGFloat
         var y: CGFloat
         var height: CGFloat
@@ -51,7 +51,7 @@ public enum WaveformIcon {
 
     /// Converted from the SVG's top-down y once, here, rather than at every
     /// use: y_bottom = 164 − y_svg − height.
-    static let bars: [Bar] = [
+    nonisolated static let bars: [Bar] = [
         Bar(x: 0,        y: 46.8569,  height: 70.2857),   // svg y 46.8574
         Bar(x: 58.5723,  y: 0,        height: 164),       // svg y 0
         Bar(x: 117.143,  y: 111.2858, height: 35.1429),   // svg y 17.5713 — the dot
@@ -166,6 +166,22 @@ public enum WaveformIcon {
     }
 
     // MARK: Drawing
+
+    /// The mark as one outline in a `box`-point square, y down, 2 in 24 of
+    /// it clear at each side: for the window's glyphs, which are drawn from
+    /// paths — a meeting with a summary has it in the sidebar.
+    public nonisolated static func outline(box: CGFloat = 24) -> CGPath {
+        let scale = box * 20 / 24 / designSize.width
+        let left = box * 2 / 24, top = (box - designSize.height * scale) / 2
+        let path = CGMutablePath()
+        for bar in bars {
+            let rect = CGRect(x: left + bar.x * scale,
+                              y: top + (designSize.height - bar.y - bar.height) * scale,
+                              width: barWidth * scale, height: bar.height * scale)
+            path.addRoundedRect(in: rect, cornerWidth: rect.width / 2, cornerHeight: rect.width / 2)
+        }
+        return path
+    }
 
     static func render(bars: [Bar], opacity: CGFloat = 1) -> NSImage {
         let size = renderedSize

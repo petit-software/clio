@@ -180,7 +180,12 @@ struct SearchToolbarItem: ToolbarContent {
             if let chat { ChatButton(toggle: chat) }
             SearchButton()
         }
+        .padding(.trailing, Self.inset)
     }
+
+    /// Added to the 4 points a toolbar leaves at its end, so search is as
+    /// far from the window's right edge as from its top: 8.5, measured.
+    static let inset: CGFloat = 4.5
 
     static let spacing: CGFloat = 8
 }
@@ -573,7 +578,7 @@ struct LibraryToastView: View {
     /// From the window's top edge, so it sits on the toolbar's centre line.
     static let top: CGFloat = 9
     /// From the window's right edge: clear of the search button.
-    static let trailing: CGFloat = 49
+    static let trailing: CGFloat = 49 + SearchToolbarItem.inset
 
     let toast: LibraryToast
     let close: () -> Void
