@@ -187,9 +187,6 @@ struct LibraryView: View {
     /// toolbar where the system's was: SwiftUI hosts the system's as a view
     /// of its own, so its glyph cannot be swapped.
     @State private var columns: NavigationSplitViewVisibility = .all
-    /// The sidebar's trailing edge, in the window; 0 while it is hidden.
-    @State private var sidebarEdge: CGFloat = 0
-    private static let windowSpace = "library.window"
 
     private var library: MeetingLibrary? { coordinator.library }
 
@@ -209,17 +206,17 @@ struct LibraryView: View {
                 }
                 .onDisappear {
                     coordinator.librarySidebarWidth = 0
-                    sidebarEdge = 0
                 }
-                // Where its trailing edge is in the window, for the line
-                // drawn down it; it slides with the sidebar as it hides.
-                .onGeometryChange(for: CGFloat.self) {
-                    $0.frame(in: .named(Self.windowSpace)).maxX
-                } action: {
-                    // Hidden, the edge only ever moves in: once it has slid
-                    // to 0 the column is laid out again, out of sight, at
-                    // its full width, and the line came back for that.
-                    sidebarEdge = columns == .detailOnly ? min(sidebarEdge, $0) : $0
+                // The line between it and the page is the sidebar's own, at
+                // its trailing edge, so it goes wherever the sidebar goes:
+                // hidden by its button, or dragged shut. Laid over the
+                // window at a measured edge it was left on the page twice.
+                .overlay(alignment: .trailing) {
+                    Rectangle()
+                        .fill(Color(nsColor: .separatorColor))
+                        .frame(width: 1)
+                        .ignoresSafeArea()
+                        .allowsHitTesting(false)
                 }
                 .toolbar(removing: .sidebarToggle)
                 .toolbar {
@@ -243,23 +240,6 @@ struct LibraryView: View {
                 // had the colour as a box around its words.
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .background(Color(nsColor: .windowBackgroundColor).ignoresSafeArea())
-        }
-        .coordinateSpace(.named(Self.windowSpace))
-        // The line between the sidebar and the page, Clio's own: a point
-        // wide, where the system's is a hairline, in the system's
-        // separator colour. Over the whole split view,
-        // on the divider itself, so the system's is under it and there is
-        // one line; top to bottom of the window, and never in the way of
-        // a drag on the divider.
-        .overlay(alignment: .topLeading) {
-            if sidebarEdge > 1 {
-                Rectangle()
-                    .fill(Color(nsColor: .separatorColor))
-                    .frame(width: 1)
-                    .offset(x: sidebarEdge)
-                    .ignoresSafeArea()
-                    .allowsHitTesting(false)
-            }
         }
         // A recording dropped anywhere on the window becomes a meeting.
         .onDrop(of: [.fileURL], isTargeted: nil) { providers in
@@ -361,6 +341,23 @@ struct LibraryView: View {
             // =twice, then shown again two seconds on.
             switch ProcessInfo.processInfo.environment["CLIO_SIDEBAR_HIDE"] {
             case nil: break
+            // =drag: its edge dragged to the window's side, as a hand does it.
+            case "drag"?:
+                Task { @MainActor in
+                    try? await Task.sleep(for: .seconds(2))
+                    guard let window = NSApp.windows.first(where: { $0.isVisible && $0.frame.height > 300 }) else { return }
+                    var x = coordinator.librarySidebarWidth
+                    func send(_ type: NSEvent.EventType) {
+                        guard let event = NSEvent.mouseEvent(
+                            with: type, location: NSPoint(x: x, y: window.frame.height / 2), modifierFlags: [],
+                            timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
+                            context: nil, eventNumber: 0, clickCount: 1, pressure: 1) else { return }
+                        NSApp.postEvent(event, atStart: false)
+                    }
+                    send(.leftMouseDown)
+                    while x > 4 { x -= 12; send(.leftMouseDragged) }
+                    send(.leftMouseUp)
+                }
             case let how? where how == "later" || how == "twice":
                 Task { @MainActor in
                     try? await Task.sleep(for: .seconds(2))

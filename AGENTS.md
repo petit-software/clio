@@ -155,7 +155,7 @@ CLIO_TOAST_SHOW=undo CLIO_LIBRARY_SHOW=1 swift run Clio    # the window's toast,
 CLIO_CHAT_SHOW=sample CLIO_LIBRARY_SHOW=1 swift run Clio   # the chat about a meeting, open as its sidebar: =sample a made-up exchange, =long one long enough to scroll, =1 empty, anything else asked of the model Settings names and the answer printed; with CLIO_LIBRARY_WIDTH=800 the window widens itself for the sidebar
 CLIO_ASSIGN_SHOW=1 CLIO_LIBRARY_SHOW=1 swift run Clio      # the ⋯'s Add to Calendar Event…: the palette on the day's events; =lunch gives the notes to the event with that in its name and prints the file's event lines
 CLIO_HIDDEN_SHOW=1 CLIO_LIBRARY_SHOW=1 swift run Clio      # …with the sidebar's Hidden section open: the sample day has one hidden event, and one meeting on two calendars
-CLIO_SIDEBAR_HIDE=1 CLIO_LIBRARY_SHOW=empty swift run Clio  # …with the sidebar hidden: the empty page has Take Notes then; =later hides it after two seconds, animated as its button does, =twice shows it again after
+CLIO_SIDEBAR_HIDE=1 CLIO_LIBRARY_SHOW=empty swift run Clio  # …with the sidebar hidden: the empty page has Take Notes then; =later hides it after two seconds, animated as its button does, =twice shows it again after, =drag drags its edge to the window's side
 CLIO_LIBRARY_HEIGHT=460 CLIO_LIBRARY_SHOW=1 swift run Clio   # …in a short window, so the sidebar scrolls under its foot
 CLIO_LIBRARY_WIDTH=1240 CLIO_LIBRARY_SHOW=1 swift run Clio  # …wide, so the page takes its wide margins (the breakpoint is 800 pt of page)
 CLIO_SCROLLER_SHOW=1 CLIO_LIBRARY_HEIGHT=460 CLIO_LIBRARY_SHOW=1 swift run Clio   # the sidebar scrolled a little, its scroll bar kept on screen
@@ -725,16 +725,15 @@ chat, a band under the panel that read as its shadow. `LibraryView` gives
 the detail `windowBackgroundColor`. Found by sampling pixels of a capture;
 by eye it was a shadow.
 
-**The line between the sidebar and the page is Clio's own.** A point
-wide, in the system's separator colour (stronger ones were tried and
-taken back), laid over the
-whole split view at the sidebar's trailing edge (`sidebarEdge`, measured
-in the window) — on the system's divider, so there is one line — top to
-bottom of the window, taking no clicks. It stayed on the page when the sidebar was closed: the
-edge slides to 0 and then the hidden column is laid out again at its full
-width, out of sight, and says 270. While the sidebar is hidden the edge is
-let move in only. Looked at in both appearances on the sample window, and
-hidden and shown again through `CLIO_SIDEBAR_HIDE`; not dragged.
+**The line between the sidebar and the page is the sidebar's.** A point
+wide, in the system's separator colour (stronger ones were tried and taken
+back), an overlay on the sidebar's own trailing edge, top to bottom of the
+window, taking no clicks. It used to be laid over the whole split view at
+an edge measured from the sidebar, and was left on the page when the
+sidebar closed — by its button, which 1.25 patched, and then by dragging
+it shut, which took another path. Do not draw it from a measurement again.
+Captured open, hidden, shown again and dragged shut (`CLIO_SIDEBAR_HIDE`),
+in light only.
 
 **A page's margins have one breakpoint.** Past 800 points of page,
 `PageMargins` adds three more of each: 12 → 48 under the toolbar, 28 → 112
